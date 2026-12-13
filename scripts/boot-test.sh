@@ -17,6 +17,10 @@
 #                     no-symlink-follow (breaks the container on purpose: give it last, or on its own)
 #                     caps no-new-privs limits (also runs scripts-exit0) health (stops sshd for a while and
 #                     starts it again) sshd-restrict net-closed (both need --features dashboard --stub-lifeos)
+#                     lifeos-pin (needs LifeOS not placed, and network for its last leg) key-fail-closed (restarts
+#                     the container four times) cc-unlocked-refused sibling-closed (starts a throwaway container on the
+#                     same network) login-caps listeners second-start-same-state (with --twice; reported by it)
+#                     lifeos-placed (needs LIFEOS_ACCEPT_RESPONSIBILITY=yes and network)
 # NO_NEW_PRIVILEGES from the environment (true when unset) is passed to the container; with --features sudo,
 # sudo-default expects sudo to work only when it is false.
 set -u
@@ -41,7 +45,7 @@ while [ $# -gt 0 ]; do
     --kill-sshd) KILL_SSHD=1; shift ;;
     --stub-lifeos) STUB=1; shift ;;
     --assert) ASSERTS+=("$2"); shift 2 ;;
-    -h | --help) sed -n '2,23p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,25p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -73,6 +77,8 @@ export GIT_SAFE_DIRECTORIES=/srv/test-a,/srv/test-b
 export LIFEOS_ACCEPT_RESPONSIBILITY=${LIFEOS_ACCEPT_RESPONSIBILITY:-}
 # Set here, so a value in a local .env cannot change what the asserts expect without the test knowing.
 export NO_NEW_PRIVILEGES=${NO_NEW_PRIVILEGES:-true}
+# Empty, whatever a local .env says: the start must install Claude Code from the lock.
+export CLAUDE_CODE_ALLOW_UNLOCKED=
 case $NO_NEW_PRIVILEGES in
   0 | f | F | false | FALSE | False) NNP_ON=0 ;;
   *) NNP_ON=1 ;;
@@ -424,6 +430,233 @@ assert_net_closed() {
   pass "$name"
 }
 
+# The image's log since the latest start of the start-up scripts.
+last_start_log() {
+  compose logs --no-color 2>&1 | sed 's/^[^|]*| //' | awk '/\[custom-init\] Files found/ {buf=""} {buf=buf $0 "\n"} END {printf "%s", buf}'
+}
+# restart_wait_init LABEL: restart the container and wait until a new run of the start-up scripts has finished.
+# It does not wait for ssh, so it also works when the start refuses logins.
+restart_wait_init() {
+  local starts
+  starts=$(docker logs "$PROJECT" 2>&1 | grep -c '\[custom-init\] Files found')
+  compose restart >>"$EVIDENCE/restart-$1.log" 2>&1
+  for _ in $(seq 1 100); do
+    [ "$(docker logs "$PROJECT" 2>&1 | grep -c '\[custom-init\] Files found')" -gt "$starts" ] && init_done && return 0
+    sleep 3
+  done
+  return 1
+}
+
+# lifeos-pin (ISC-115): 50-lifeos.sh runs only the bootstrap this repo pins, and hands it the release digest this
+# repo pins. Legs: (1) a changed bootstrap is refused and does not run (it would leave a marker); (2) a LIFEOS_VERSION
+# other than the pinned one is refused before any download; (3) with a copy of the scripts whose pin matches a
+# recording stand-in bootstrap, the stand-in receives exactly the pinned archive digest and commit URL; (4) the real
+# pinned bootstrap from GitHub with a wrong archive digest stops with a sha256 mismatch and places nothing (network).
+PIN_FILE=init/.lifeos/pins
+pin_val() { sed -n "s/^$1=//p" "$PIN_FILE" | head -n 1; }
+assert_lifeos_pin() {
+  local name=lifeos-pin skill out rc rec want_sha want_url fake_sha
+  skill=/home/$USER_NAME/.claude/skills/LifeOS
+  in_ct test -e "$skill/SKILL.md" && { bad "$name" "LifeOS is already placed, so 50-lifeos.sh stops before any check (run without LIFEOS_ACCEPT_RESPONSIBILITY=yes)"; return; }
+  want_sha=$(pin_val LIFEOS_PIN_ARCHIVE_SHA256)
+  want_url="https://github.com/$(pin_val LIFEOS_PIN_REPO)/archive/$(pin_val LIFEOS_PIN_COMMIT).tar.gz"
+  : >"$EVIDENCE/lifeos-pin.log"
+  in_ct rm -rf /tmp/lct-init /tmp/lct-pin-ran /tmp/lct-installer-env
+  docker exec -i "$PROJECT" sh -c 'cat >/tmp/lct-changed-installer.sh && chmod 644 /tmp/lct-changed-installer.sh' <<'EOF'
+#!/bin/bash
+touch /tmp/lct-pin-ran
+EOF
+  out=$(in_ct env LIFEOS_ACCEPT_RESPONSIBILITY=yes LIFEOS_INSTALLER_FILE=/tmp/lct-changed-installer.sh \
+    bash /custom-cont-init.d/50-lifeos.sh 2>&1)
+  rc=$?
+  printf '== changed bootstrap (exit %s)\n%s\n' "$rc" "$out" >>"$EVIDENCE/lifeos-pin.log"
+  in_ct test -e /tmp/lct-pin-ran && { bad "$name" "a changed bootstrap ran"; return; }
+  [ "$rc" -ne 0 ] && grep -q 'does not match the pinned' <<<"$out" || { bad "$name" "a changed bootstrap was not refused (exit $rc): $out"; return; }
+
+  out=$(in_ct env LIFEOS_ACCEPT_RESPONSIBILITY=yes LIFEOS_VERSION=9.9.9 bash /custom-cont-init.d/50-lifeos.sh 2>&1)
+  rc=$?
+  printf '== other version (exit %s)\n%s\n' "$rc" "$out" >>"$EVIDENCE/lifeos-pin.log"
+  [ "$rc" -ne 0 ] && grep -q 'has no digest for another version' <<<"$out" || { bad "$name" "LIFEOS_VERSION=9.9.9 was not refused (exit $rc): $out"; return; }
+
+  docker exec -i "$PROJECT" sh -c 'cat >/tmp/lct-recording-installer.sh && chmod 644 /tmp/lct-recording-installer.sh' <<'EOF'
+#!/bin/bash
+printf '%s\n' "EXPECTED=${LIFEOS_EXPECTED_SHA256:-}" "TARBALL=${LIFEOS_TARBALL_URL:-}" >/tmp/lct-installer-env
+exit 1
+EOF
+  fake_sha=$(in_ct sha256sum /tmp/lct-recording-installer.sh | cut -d' ' -f1)
+  in_ct sh -c "cp -a /custom-cont-init.d /tmp/lct-init && sed -i 's/^LIFEOS_PIN_INSTALLER_SHA256=.*/LIFEOS_PIN_INSTALLER_SHA256=$fake_sha/' /tmp/lct-init/.lifeos/pins" \
+    || { bad "$name" "could not make the copy of the scripts for leg 3"; return; }
+  out=$(in_ct env LIFEOS_ACCEPT_RESPONSIBILITY=yes LIFEOS_INSTALLER_FILE=/tmp/lct-recording-installer.sh \
+    bash /tmp/lct-init/50-lifeos.sh 2>&1)
+  rc=$?
+  rec=$(in_ct cat /tmp/lct-installer-env 2>/dev/null)
+  printf '== recording bootstrap (exit %s)\n%s\n-- it received:\n%s\n' "$rc" "$out" "$rec" >>"$EVIDENCE/lifeos-pin.log"
+  [ "$rec" = "$(printf 'EXPECTED=%s\nTARBALL=%s' "$want_sha" "$want_url")" ] \
+    || { bad "$name" "the bootstrap did not receive the pinned digest $want_sha and $want_url, but: ${rec:-nothing (it did not run)}"; return; }
+
+  in_ct sh -c "cp /custom-cont-init.d/.lifeos/pins /tmp/lct-init/.lifeos/pins && sed -i 's/^LIFEOS_PIN_ARCHIVE_SHA256=.*/LIFEOS_PIN_ARCHIVE_SHA256=$(printf '%064d' 0)/' /tmp/lct-init/.lifeos/pins" \
+    || { bad "$name" "could not write the wrong digest for leg 4"; return; }
+  out=$(in_ct env LIFEOS_ACCEPT_RESPONSIBILITY=yes bash /tmp/lct-init/50-lifeos.sh 2>&1)
+  rc=$?
+  printf '== real bootstrap, wrong archive digest (exit %s)\n%s\n' "$rc" "$out" >>"$EVIDENCE/lifeos-pin.log"
+  in_ct rm -rf /tmp/lct-init /tmp/lct-changed-installer.sh /tmp/lct-recording-installer.sh /tmp/lct-installer-env
+  grep -q 'does not match the pinned' <<<"$out" && { bad "$name" "the real bootstrap at the pinned commit no longer matches the pinned sha256 (update init/.lifeos/pins): $out"; return; }
+  in_ct test -e "$skill/SKILL.md" && { bad "$name" "LifeOS was placed although the archive digest was wrong"; return; }
+  [ "$rc" -ne 0 ] && grep -q 'sha256 MISMATCH' <<<"$out" || { bad "$name" "a wrong archive digest did not stop the install with a sha256 mismatch (exit $rc): $out"; return; }
+  pass "$name (changed bootstrap refused, other version refused, pinned digest handed over, wrong digest refused)"
+}
+
+# key-fail-closed (ISC-116): with the mounted key file broken, a restart leaves no authorized_keys from the earlier
+# start, and the old key no longer logs in. The key file is then put back and the container started again.
+# Three legs:
+#   missing    a copy of 10-user.sh that reads a key file that does not exist (a mounted file cannot be made to vanish
+#              in a running container): it must fail, remove the keys and the login marker, and 20-sshd.sh must then
+#              refuse to start sshd. The real 10-user.sh puts everything back.
+#   invalid    the mounted key file is overwritten with junk and the container restarted: no keys, no login.
+#   no-install ~/.ssh is made a link to a root-owned folder with a root-owned copy of the test key, which sshd accepts
+#              (checked first) but the agent can neither replace nor remove; after a restart 10-user.sh fails, and sshd
+#              on port 22 must not start, so the copy does not log in.
+LOGIN_OK=/run/lifeos-container.login-ok
+assert_key_fail_closed() {
+  local name=key-fail-closed out='' log rc keys=/home/$USER_NAME/.ssh/authorized_keys
+  as_agent true || { bad "$name" "no login with the test key before the legs"; return; }
+
+  in_ct sh -c "sed 's#^KEYSRC=.*#KEYSRC=/run/lifeos-container/lct-missing-keys#' /custom-cont-init.d/10-user.sh >/tmp/lct-10-user.sh"
+  log=$(in_ct bash /tmp/lct-10-user.sh 2>&1)
+  rc=$?
+  printf '== missing (exit %s)\n%s\n' "$rc" "$log" >"$EVIDENCE/key-fail.log"
+  [ "$rc" -ne 0 ] && grep -q 'lct-missing-keys is missing' <<<"$log" || out="missing: 10-user.sh did not stop on a missing key file (exit $rc); "
+  in_ct test -e "$keys" && out="${out}missing: the earlier authorized_keys is still there; "
+  in_ct test -e "$LOGIN_OK" && out="${out}missing: the login marker is still there; "
+  as_agent true 2>/dev/null && out="${out}missing: a login with the old key still works; "
+  log=$(in_ct bash /custom-cont-init.d/20-sshd.sh 2>&1)
+  rc=$?
+  printf '== 20-sshd.sh after it (exit %s)\n%s\n' "$rc" "$log" >>"$EVIDENCE/key-fail.log"
+  [ "$rc" -ne 0 ] && grep -q 'sshd on port 22 not started' <<<"$log" || out="${out}missing: 20-sshd.sh did not refuse to start sshd (exit $rc); "
+  in_ct rm -f /tmp/lct-10-user.sh
+  in_ct bash /custom-cont-init.d/10-user.sh >>"$EVIDENCE/key-fail.log" 2>&1
+  as_agent true || { bad "$name" "${out}no login after the real 10-user.sh ran again"; return; }
+
+  # written in place: a new file would be a new inode, which the bind mount in the container does not show
+  printf 'this is not a public key\n' >"$WORK/authorized_keys"
+  if restart_wait_init key-broken; then
+    log=$(last_start_log)
+    printf '== invalid\n%s\n' "$log" >>"$EVIDENCE/key-fail.log"
+    in_ct test -e "$keys" && out="${out}invalid: the earlier authorized_keys is still there; "
+    as_agent true 2>/dev/null && out="${out}invalid: a login with the old key still works; "
+    grep -q 'not a list of valid public keys' <<<"$log" || out="${out}invalid: no ERROR about the key file in the start log; "
+  else
+    out="${out}invalid: the start-up scripts did not finish within 300 s after the restart; "
+  fi
+  cat "$WORK/key.pub" >"$WORK/authorized_keys"
+  { restart_wait_init key-restored && wait_ready; } || { bad "$name" "${out}no login after the key file was put back"; return; }
+
+  in_ct sh -c "rm -rf /etc/lct-keys && mkdir -m 755 /etc/lct-keys && cp $keys /etc/lct-keys/authorized_keys && chmod 644 /etc/lct-keys/authorized_keys"
+  as_agent 'rm -rf ~/.ssh && ln -s /etc/lct-keys ~/.ssh'
+  if ! as_agent true; then
+    out="${out}no-install: the root-owned copy of the key does not log in, so this leg proves nothing; "
+  elif restart_wait_init key-no-install; then
+    log=$(last_start_log)
+    printf '== no-install\n%s\n' "$log" >>"$EVIDENCE/key-fail.log"
+    grep -q 'could not install its login keys' <<<"$log" || out="${out}no-install: 10-user.sh did not report the failed install; "
+    as_agent true 2>/dev/null && out="${out}no-install: sshd on port 22 started and the old key still logs in; "
+  else
+    out="${out}no-install: the start-up scripts did not finish within 300 s after the restart; "
+  fi
+  in_ct rm -f "/home/$USER_NAME/.ssh"
+  in_ct rm -rf /etc/lct-keys
+  { restart_wait_init key-restored-2 && wait_ready; } || out="${out}no login after ~/.ssh was put back; "
+  [ -z "$out" ] && pass "$name (missing, invalid, failed install)" || bad "$name" "$out"
+}
+
+# lifeos-placed: a real install at the first start, with the pins of this repo. Needs LIFEOS_ACCEPT_RESPONSIBILITY=yes
+# in the environment of the boot test (it is passed to the container) and network. The skill must be there, 50-lifeos.sh
+# must have exited 0 after checking the bootstrap against the pin, and the bootstrap must have verified the release
+# against LIFEOS_EXPECTED_SHA256 (the digest this repo hands it), not against a record of its own host.
+assert_lifeos_placed() {
+  local name=lifeos-placed log
+  [ "$LIFEOS_ACCEPT_RESPONSIBILITY" = yes ] || { bad "$name" "run with LIFEOS_ACCEPT_RESPONSIBILITY=yes"; return; }
+  in_ct test -f "/home/$USER_NAME/.claude/skills/LifeOS/SKILL.md" || { bad "$name" "the LifeOS skill is not placed"; return; }
+  log=$(compose logs --no-color 2>&1)
+  grep -q 'LifeOS bootstrap matches the pinned sha256' <<<"$log" || { bad "$name" "no line that the bootstrap matched the pin"; return; }
+  grep -q 'sha256 verified against LIFEOS_EXPECTED_SHA256' <<<"$log" || { bad "$name" "the bootstrap did not verify the release against the pinned digest"; return; }
+  grep -q '\[custom-init\] 50-lifeos.sh: exited 0' <<<"$log" || { bad "$name" "50-lifeos.sh did not exit 0"; return; }
+  pass "$name"
+}
+
+# cc-unlocked-refused (ISC-117): a CLAUDE_CODE_VERSION that is not in the lock, without CLAUDE_CODE_ALLOW_UNLOCKED=yes,
+# is refused: the script exits non-zero and says why, npm does not run, and the locked install stays. The version is a
+# real published one (npm registry, 2026-12-13), so an install that was not refused would succeed and change the record.
+CC_OTHER_VERSION=${LCT_CC_OTHER_VERSION:-2.1.345}
+assert_cc_unlocked_refused() {
+  local name=cc-unlocked-refused before after out rc locked
+  before=$(in_ct cat /usr/local/lib/claude-code/.lifeos-install) || { bad "$name" "no install record"; return; }
+  locked=${before##*version=}
+  [ "$locked" != "$CC_OTHER_VERSION" ] || { bad "$name" "the locked version is $locked itself; set LCT_CC_OTHER_VERSION to another published version"; return; }
+  out=$(in_ct env CLAUDE_CODE_VERSION="$CC_OTHER_VERSION" CLAUDE_CODE_ALLOW_UNLOCKED= bash /custom-cont-init.d/40-claude-code.sh 2>&1)
+  rc=$?
+  printf 'exit %s\n%s\n' "$rc" "$out" >"$EVIDENCE/cc-unlocked.log"
+  after=$(in_ct cat /usr/local/lib/claude-code/.lifeos-install)
+  [ "$rc" -ne 0 ] || { bad "$name" "40-claude-code.sh exited 0 for an unlocked version without the opt-in"; return; }
+  grep -q 'CLAUDE_CODE_ALLOW_UNLOCKED' <<<"$out" || { bad "$name" "the refusal does not name CLAUDE_CODE_ALLOW_UNLOCKED: $out"; return; }
+  grep -qE 'install of claude-code@| -> |installing' <<<"$out" && { bad "$name" "an install was tried: $out"; return; }
+  [ "$after" = "$before" ] || { bad "$name" "the install record changed from \"$before\" to \"$after\""; return; }
+  out=$(as_agent 'claude --version' 2>&1)
+  case $out in
+    *"$locked"*) pass "$name ($CC_OTHER_VERSION refused, $locked stays)" ;;
+    *) bad "$name" "claude --version reports \"$out\", not the locked $locked" ;;
+  esac
+}
+
+# sibling-closed (ISC-119): a throwaway container on the same Docker network reaches port 22 of this container (so
+# the probe works) but not port 2222, where the image's own sshd still listens, on 127.0.0.1 only.
+assert_sibling_closed() {
+  local name=sibling-closed net ip img lo
+  read -r net ip < <(ct_inspect '{{range .NetworkSettings.Networks}}{{.NetworkID}} {{.IPAddress}}{{"\n"}}{{end}}')
+  img=$(ct_inspect '{{.Image}}')
+  [ -n "$net" ] && [ -n "$ip" ] && [ -n "$img" ] || { bad "$name" "could not read the network, address or image of $PROJECT"; return; }
+  sibling_nc() {
+    docker run --rm --pull never --network "$net" --cap-drop ALL --security-opt no-new-privileges \
+      --entrypoint nc "$img" -z -w 3 "$ip" "$1" >>"$EVIDENCE/sibling.log" 2>&1
+  }
+  sibling_nc 22 || { bad "$name" "a sibling cannot reach port 22 of $ip either, so the probe proves nothing"; return; }
+  sibling_nc 2222 && { bad "$name" "a sibling on the same network reaches port 2222 of $ip (the image's own sshd)"; return; }
+  lo=$(in_ct sh -c "netstat -ltn | awk '\$4 ~ /:2222\$/ {print \$4}'" | sort -u | tr '\n' ' ')
+  [ "$lo" = "127.0.0.1:2222 " ] || { bad "$name" "the image's sshd listens on \"${lo:-nothing}\", expected 127.0.0.1:2222 only"; return; }
+  pass "$name (22 open to a sibling, 2222 closed and on 127.0.0.1 only)"
+}
+
+# login-caps (ISC-121): an ssh login of the agent has no effective and no ambient capabilities.
+assert_login_caps() {
+  local name=login-caps out eff amb
+  out=$(as_agent 'grep -E "^Cap(Prm|Eff|Amb):" /proc/self/status') || { bad "$name" "could not read the capabilities of a login"; return; }
+  eff=$(awk '/^CapEff:/ {print $2}' <<<"$out")
+  amb=$(awk '/^CapAmb:/ {print $2}' <<<"$out")
+  [ "$eff" = 0000000000000000 ] && [ "$amb" = 0000000000000000 ] && pass "$name" \
+    || bad "$name" "a login has CapEff ${eff:-missing} and CapAmb ${amb:-missing}, expected 0: $(tr '\n' ' ' <<<"$out")"
+}
+
+# listeners (ISC-121): nothing in the container listens on a non-loopback address, except port 22. It first waits
+# for the image's own sshd (port 2222), so the sample is taken after the last listener of a normal start is up.
+assert_listeners() {
+  local name=listeners out='' lines proto addr
+  for _ in $(seq 1 10); do
+    lines=$(in_ct netstat -ltnu 2>/dev/null)
+    awk '$4 ~ /:2222$/ {f = 1} END {exit !f}' <<<"$lines" && break
+    sleep 3
+  done
+  printf '%s\n' "$lines" >"$EVIDENCE/listeners.txt"
+  awk '$4 ~ /:2222$/ {f = 1} END {exit !f}' <<<"$lines" \
+    || { bad "$name" "the image's sshd (port 2222) is not listening, so the sample is not of a complete start"; return; }
+  while read -r proto addr; do
+    case $addr in
+      127.* | ::1:* | ::ffff:127.* | *:22) ;;
+      *) out="$out$proto $addr; " ;;
+    esac
+  done < <(awk '$1 ~ /^(tcp|udp)/ {print $1, $4}' <<<"$lines")
+  [ -z "$out" ] && pass "$name" || bad "$name" "listening outside loopback: $out"
+}
+
 assert_one() {
   local name=$1 want_arch out
   want_arch=$(in_ct uname -m)
@@ -542,6 +775,15 @@ assert_one() {
     health) assert_health ;;
     sshd-restrict) assert_sshd_restrict ;;
     net-closed) assert_net_closed ;;
+    lifeos-pin) assert_lifeos_pin ;;
+    key-fail-closed) assert_key_fail_closed ;;
+    cc-unlocked-refused) assert_cc_unlocked_refused ;;
+    sibling-closed) assert_sibling_closed ;;
+    login-caps) assert_login_caps ;;
+    listeners) assert_listeners ;;
+    lifeos-placed) assert_lifeos_placed ;;
+    # measured and reported by the --twice step above; here only a reminder when --twice is missing
+    second-start-same-state) [ "$TWICE" -eq 1 ] || bad "$name" "needs --twice" ;;
     *) bad "$name" "unknown assertion" ;;
   esac
 }
@@ -553,11 +795,26 @@ as_agent 'echo marker >~/.config/LIFEOS/boot-test-marker'
 state_digest >"$EVIDENCE/state-before.txt"
 
 if [ "$TWICE" -eq 1 ]; then
+  # ISC-120: a file in the agent's volume tree with another owner. A recursive chown on the restart would give it to
+  # the agent; 45-persist.sh may walk the tree only when the top of the volume has the wrong owner.
+  OWNER_PROBE=/data/claude-home/.lct-owner-probe
+  in_ct sh -c "rm -f $OWNER_PROBE && touch $OWNER_PROBE && chown 4242:4242 $OWNER_PROBE"
   compose restart >"$EVIDENCE/restart.log" 2>&1
   wait_ready || exit 1
   [ "$STUB" -eq 1 ] && rerun_features
   state_digest >"$EVIDENCE/state-after.txt"
-  diff -u "$EVIDENCE/state-before.txt" "$EVIDENCE/state-after.txt" >"$EVIDENCE/state.diff" && pass "second-start-same-state" || bad "second-start-same-state" "see $EVIDENCE/state.diff"
+  twice_problem=
+  diff -u "$EVIDENCE/state-before.txt" "$EVIDENCE/state-after.txt" >"$EVIDENCE/state.diff" || twice_problem="state changed, see $EVIDENCE/state.diff; "
+  probe_owner=$(in_ct stat -c %u:%g "$OWNER_PROBE")
+  [ "$probe_owner" = 4242:4242 ] || twice_problem="${twice_problem}the restart walked the agent's tree as root (probe owner $probe_owner, not 4242:4242); "
+  # and the walk still happens when it is needed: the top with a wrong owner gets the whole tree back to the agent
+  agent_owner=$(in_ct sh -c "printf '%s:%s' \"\$(id -u $USER_NAME)\" \"\$(id -g $USER_NAME)\"")
+  in_ct chown 4242:4242 /data/claude-home
+  in_ct bash /custom-cont-init.d/45-persist.sh >"$EVIDENCE/persist-wrong-owner.log" 2>&1
+  [ "$(in_ct stat -c %u:%g /data/claude-home "$OWNER_PROBE" | sort -u)" = "$agent_owner" ] \
+    || twice_problem="${twice_problem}with the top of the volume owned by 4242, 45-persist.sh did not give the tree back to $agent_owner; "
+  in_ct rm -f "$OWNER_PROBE"
+  [ -z "$twice_problem" ] && pass "second-start-same-state (no walk over the agent's tree on a restart)" || bad "second-start-same-state" "$twice_problem"
 fi
 if [ "$RECREATE" -eq 1 ]; then
   start_up --force-recreate || exit 1
@@ -575,7 +832,8 @@ if [ "$KILL_SSHD" -eq 1 ]; then
   [ "$gone" -eq 0 ] && pass "sshd-restarted" || bad "sshd-restarted" "no ssh login within 60 s after the kill"
 fi
 if [ "$BREAK_CC" -eq 1 ]; then
-  in_ct env CLAUDE_CODE_VERSION=0.0.0-does-not-exist bash /custom-cont-init.d/40-claude-code.sh >"$EVIDENCE/break-cc.log" 2>&1
+  # with the opt-in, so the install is tried (and fails) instead of being refused
+  in_ct env CLAUDE_CODE_VERSION=0.0.0-does-not-exist CLAUDE_CODE_ALLOW_UNLOCKED=yes bash /custom-cont-init.d/40-claude-code.sh >"$EVIDENCE/break-cc.log" 2>&1
   as_agent 'claude --version' >/dev/null && grep -q 'WARNING' "$EVIDENCE/break-cc.log" && pass "break-cc-install" || bad "break-cc-install" "no working claude after a failed install, or no warning"
 fi
 

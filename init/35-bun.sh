@@ -21,4 +21,4 @@ esac
 install_cached_binary bun "$BUN_VERSION" \
   "https://github.com/oven-sh/bun/releases/download/bun-v$BUN_VERSION/$BUN_ASSET" "$BUN_SHA256" zip \
   || die "bun $BUN_VERSION was not installed"
-log "bun $(/usr/local/bin/bun --version) installed ($ARCH)"
+log "bun $(as_check_user timeout 30 /usr/local/bin/bun --version) installed ($ARCH)"

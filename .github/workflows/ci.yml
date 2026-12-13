@@ -18,6 +18,13 @@ jobs:
         run: git ls-files -z '*.sh' | xargs -0 shellcheck
       - name: Validate the compose file
         run: docker compose config -q
+      - name: Static checks of the docs, scripts, compose file, CI and security docs
+        run: |
+          bash scripts/check-docs.sh all
+          bash scripts/check-scripts.sh all
+          bash scripts/check-compose.sh all
+          bash scripts/check-ci.sh all
+          bash scripts/check-security-docs.sh all
 
   secrets:
     name: Secret scan

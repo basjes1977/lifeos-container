@@ -50,9 +50,27 @@ repository you ran. You will get an answer within a week.
 - **Sudo, when you turn it on.** The setup ships with it off. With it on, a root process in the container is one
   step closer to the host, and the no-new-privileges setting it needs turned off stops guarding every other setuid
   program in the container too.
-- **Binding to loopback on a Mac.** On Linux the SSH port is published on `127.0.0.1` only. On the test Mac the
-  published port could not be reached from the LAN, under Colima and under Docker Desktop. On Apple Silicon that
-  check was not part of the tester's run (**not tested**).
+- **The Mac's own loopback services, from inside the container.** On a Mac under Colima (`vz`), the container
+  reaches services that listen only on the Mac's `127.0.0.1`. A tester measured it on Apple Silicon with Colima
+  0.10.3 and Docker 29.5.2: `host.docker.internal` and `host.lima.internal` resolve in the container to
+  192.168.5.2, and a local REST API and a local model server, both bound to `127.0.0.1` on the Mac, answered HTTP
+  200; services on all interfaces were reachable too. Whether it can be closed under Colima, and how, is **not
+  tested**; Docker Desktop was **not measured**. Details and what Lima documents:
+  [the Mac guide](docs/MAC.md#the-container-can-reach-services-on-your-mac).
+- **State on the volume survives a recreate.** A hook, skill or setting the agent changes under `~/.claude`,
+  `~/.claude.json` or `~/.config/LIFEOS` is still there after `docker compose up -d --force-recreate`. Only a
+  restore from an earlier backup or a new volume removes it.
+- **Folders you mount writable.** The compose file mounts nothing writable from the host. If you add a writable
+  mount of your own folder or repository, the agent gets a path to your machine, see
+  [docs/WHAT-IS-NOT-SAFE.md](docs/WHAT-IS-NOT-SAFE.md#a-writable-host-mount-is-a-path-to-the-host).
+- **The backup file.** It holds the Claude login, the LifeOS data and the ssh host keys, unencrypted.
+- **Publishing on loopback depends on the Docker Engine version.** The SSH port is published on `127.0.0.1` only.
+  Measured: from the LAN it could not be reached on an Intel Mac, under Colima and under Docker Desktop (not
+  measured from another machine on Linux, and not part of the Apple Silicon tester's run). On Linux, Docker Engine
+  28.2.0 to 28.3.2 had a bug (CVE-2025-54388, fixed in 28.3.3, per the
+  [Moby advisory](https://github.com/moby/moby/security/advisories/GHSA-x4rx-4gw3-53p4)): after a firewalld
+  reload, ports published only on loopback became reachable from machines that have a route to the Docker bridge
+  network. Use Docker Engine 28.3.3 or newer.
 
 More, with the reasoning, in [docs/WHAT-IS-NOT-SAFE.md](docs/WHAT-IS-NOT-SAFE.md).
 

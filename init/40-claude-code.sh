@@ -28,7 +28,8 @@ CC_TARGET=${CC_WANT:-$CC_LOCK_VER}
 [ ! -d "$CC_ROOT" ] && [ -d "$CC_ROOT.old" ] && mv "$CC_ROOT.old" "$CC_ROOT"
 CC_HAVE=$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$CC_ROOT/node_modules/@anthropic-ai/claude-code/package.json" 2>/dev/null | head -n1)
 
-cc_ok() { [ -x "$1" ] && timeout 30 "$1" --version >/dev/null 2>&1; }
+# cc_ok BINARY: true when BINARY starts, checked as the unprivileged user, never as root
+cc_ok() { [ -x "$1" ] && as_check_user timeout 30 "$1" --version >/dev/null 2>&1; }
 
 # cc_npm ARGS...: run npm in the staging directory as the unprivileged user, with its cache and home inside that directory.
 cc_npm() {
@@ -68,9 +69,7 @@ cc_install() {
   rm -f "$CC_STAGE/.lifeos-install"
   printf 'npm_uid=%s mode=%s version=%s\n' "$owner" "$mode" "$ver" >"$CC_STAGE/.lifeos-install" || return 1
   # the new binary must start for an unprivileged user before it replaces anything
-  if [ ! -x "$CC_STAGE/$CC_BIN_REL" ] || ! timeout 30 s6-setuidgid "$CC_NPM_USER" "$CC_STAGE/$CC_BIN_REL" --version >/dev/null 2>&1; then
-    return 1
-  fi
+  cc_ok "$CC_STAGE/$CC_BIN_REL" || return 1
   rm -rf "$CC_ROOT.old"
   [ -d "$CC_ROOT" ] && mv "$CC_ROOT" "$CC_ROOT.old"
   if ! mv "$CC_STAGE" "$CC_ROOT"; then
@@ -80,17 +79,30 @@ cc_install() {
   rm -rf "$CC_ROOT.old" "$CC_OLD_LAYOUT"
 }
 
+# Without the lock, only npm's own checks of the registry's hashes apply. That happens only when the reader opts in
+# with CLAUDE_CODE_ALLOW_UNLOCKED=yes; otherwise the install is refused and the existing copy stays.
 CC_MODE=lock
+CC_REFUSED=
+CC_ALLOW_UNLOCKED=$(env_get CLAUDE_CODE_ALLOW_UNLOCKED)
 if [ -z "$CC_LOCK_VER" ]; then
   CC_MODE=free
-  warn "no readable lock file at $CC_SRC/package-lock.json: claude-code is installed without integrity pins"
+  CC_UNLOCKED_WHY="there is no readable lock file at $CC_SRC/package-lock.json"
 elif [ "$CC_TARGET" != "$CC_LOCK_VER" ]; then
   CC_MODE=free
-  warn "CLAUDE_CODE_VERSION $CC_TARGET is not the version in the lock ($CC_LOCK_VER): it is installed without integrity pins (npm still runs unprivileged with --ignore-scripts). To pin it, regenerate init/.claude-code/package-lock.json"
+  CC_UNLOCKED_WHY="CLAUDE_CODE_VERSION $CC_TARGET is not the version in the lock ($CC_LOCK_VER)"
 fi
 [ -n "$CC_TARGET" ] || die "CLAUDE_CODE_VERSION is not set and there is no lock file to take a version from"
+if [ "$CC_MODE" = free ]; then
+  if [ "$CC_ALLOW_UNLOCKED" = yes ]; then
+    warn "$CC_UNLOCKED_WHY: claude-code $CC_TARGET is installed without integrity pins, because CLAUDE_CODE_ALLOW_UNLOCKED=yes (npm still runs unprivileged with --ignore-scripts)"
+  else
+    CC_REFUSED="$CC_UNLOCKED_WHY, so claude-code $CC_TARGET would be installed without integrity pins; refused, and the existing version (${CC_HAVE:-none}) stays. To keep the pins, use the locked version${CC_LOCK_VER:+ (CLAUDE_CODE_VERSION=$CC_LOCK_VER)} or regenerate init/.claude-code/package-lock.json for $CC_TARGET; to install it without them, set CLAUDE_CODE_ALLOW_UNLOCKED=yes in .env and recreate the container."
+  fi
+fi
 
-if ! cc_ok "$CC_BIN" || [ "$CC_HAVE" != "$CC_TARGET" ]; then
+if [ -n "$CC_REFUSED" ]; then
+  err "$CC_REFUSED"
+elif ! cc_ok "$CC_BIN" || [ "$CC_HAVE" != "$CC_TARGET" ]; then
   cc_ok "$CC_BIN" || log "claude-code ${CC_HAVE:-none} does not start (missing or cut off), installing"
   if cc_install "$CC_MODE" "$CC_TARGET"; then
     log "claude-code ${CC_HAVE:-none} -> $CC_TARGET ($CC_MODE install, npm as $CC_NPM_USER)"
@@ -104,4 +116,6 @@ fi
 cc_ok "$CC_BIN" || { cc_ok "$CC_OLD_LAYOUT/$CC_BIN_REL" && CC_BIN=$CC_OLD_LAYOUT/$CC_BIN_REL; }
 cc_ok "$CC_BIN" || die "no working claude binary at $CC_BIN"
 ln -sf "$CC_BIN" /usr/local/bin/claude
-log "claude-code $("$CC_BIN" --version) ready ($CC_PLATFORM)"
+log "claude-code $(as_check_user timeout 30 "$CC_BIN" --version) ready ($CC_PLATFORM)"
+# a refused version is an error of the start, also when the existing copy still works
+[ -z "$CC_REFUSED" ] || exit 1

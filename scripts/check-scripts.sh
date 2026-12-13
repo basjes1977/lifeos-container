@@ -2,7 +2,8 @@
 # shellcheck disable=SC2046,SC2086,SC2044
 # check-scripts.sh CHECK - static checks on the start-up scripts in init/. Needs no docker.
 # CHECK is one of: no-name-fallback user-first pubkeys-only no-swallow no-su-interp bun-verify unknown-arch
-#                  broker-example broker-no-export no-root-agent-write all
+#                  broker-example broker-no-export no-root-agent-write version-unprivileged https-only
+#                  gitignore-secrets lifeos-pin all
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 INIT=${INIT_DIR_UNDER_TEST:-$ROOT/init}
@@ -119,12 +120,80 @@ check_no_root_agent_write() {
   local hits
   # shellcheck disable=SC2016 # regular expressions: the dollar signs are literal characters to match
   hits=$(grep -nE '(chown|chmod|install|cp|ln|mkdir|mv|touch|tee|rm|>)[^|;&]*"?\$\{?(AGENT_HOME|VOL|LIFEOS_DIR|PULSE_DIR|SKILL)' $(runnable) "$INIT/.lib.sh" \
-    | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(#|die |\|\| *(die|warn) )' \
+    | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(#|die |keys_fail |\|\| *(die|warn|keys_fail) )' \
     | grep -vE 'run_as_agent ' \
     | grep -vE ':(chown -h "\$AGENT_UID:\$AGENT_GID"|chmod 750) "\$AGENT_HOME"$' \
-    | grep -vE ':(mkdir -p|chown -hR "\$AGENT_UID:\$AGENT_GID") "\$VOL" \|\| die ' || true)
+    | grep -vE ':[[:space:]]*(mkdir -p|chown -hR "\$AGENT_UID:\$AGENT_GID") "\$VOL" \|\| die ' || true)
   [ -z "$hits" ] || fail "root writes into the agent's own files (use run_as_agent): $hits"
   echo "PASS no-root-agent-write"
+}
+
+# A downloaded or freshly installed binary is never run by root to check it: every --version call goes through
+# as_check_user (or another privilege drop) on the same line, and as_check_user really drops to a user other than root.
+check_version_unprivileged() {
+  local hits user
+  hits=$(grep -nE -- '--version' $(shell_files) | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' \
+    | grep -vE 'as_check_user |s6-setuidgid |run_as_agent ' || true)
+  [ -z "$hits" ] || fail "a --version check runs without dropping root: $hits"
+  user=$(sed -n 's/^LC_CHECK_USER=//p' "$INIT/.lib.sh")
+  case $user in '' | root | 0) fail "LC_CHECK_USER in .lib.sh is \"$user\", not an unprivileged user" ;; esac
+  # shellcheck disable=SC2016 # a regular expression: the dollar sign is a literal character to match
+  grep -qE '^[[:space:]]*s6-setuidgid "\$LC_CHECK_USER" "\$@"$' "$INIT/.lib.sh" || fail "as_check_user in .lib.sh does not drop to \$LC_CHECK_USER"
+  echo "PASS version-unprivileged (as $user)"
+}
+
+# Every download in the start-up scripts is https only, also after a redirect (curl: a protocol --proto denies is
+# not allowed on a redirect either), and no script names a plain http URL or uses wget.
+check_https_only() {
+  local hits
+  # every line that names curl as a word, whatever follows it (a URL before the first option too); only the package
+  # list of ensure_pkgs names it without running it
+  hits=$(grep -nE '(^|[^[:alnum:]_.-])curl([^[:alnum:]_.-]|$)' $(shell_files) | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' \
+    | grep -vE '^[^:]+:[0-9]+:[[:space:]]*ensure_pkgs ' | grep -vF -- "--proto '=https'" || true)
+  [ -z "$hits" ] || fail "a curl download without --proto '=https': $hits"
+  hits=$(grep -nE 'http://|(^|[^[:alnum:]_-])wget([[:space:]]|$)' $(shell_files) | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' || true)
+  [ -z "$hits" ] || fail "a plain http URL or a wget download: $hits"
+  echo "PASS https-only"
+}
+
+# .gitignore keeps common secret files out of git, and still lets .env.example in.
+check_gitignore_secrets() {
+  local f=$ROOT/.gitignore p
+  [ -f "$f" ] || fail ".gitignore is missing"
+  for p in .env '.env.*' '!.env.example' '*.key' '*.pem'; do
+    grep -qxF -- "$p" "$f" || fail ".gitignore lacks the line $p"
+  done
+  if git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    for p in .env .env.backup server.key cert.pem; do
+      git -C "$ROOT" check-ignore -q --no-index -- "$p" || fail "git does not ignore $p"
+    done
+    if git -C "$ROOT" check-ignore -q --no-index -- .env.example; then fail "git ignores .env.example"; fi
+  fi
+  echo "PASS gitignore-secrets"
+}
+
+# The LifeOS install is pinned by this repository: the pin file holds well-formed values, 50-lifeos.sh checks the
+# bootstrap against it and hands the installer the pinned digest, and the default version agrees with the pin.
+check_lifeos_pin() {
+  local pins=$INIT/.lifeos/pins s=$INIT/50-lifeos.sh v hits
+  [ -f "$pins" ] || fail "no pin file at $pins"
+  pin() { sed -n "s/^$1=//p" "$pins" | head -n 1; }
+  [[ $(pin LIFEOS_PIN_REPO) =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || fail "LIFEOS_PIN_REPO is not owner/name"
+  v=$(pin LIFEOS_PIN_VERSION)
+  [[ $v =~ ^[0-9]+(\.[0-9]+)+$ ]] || fail "LIFEOS_PIN_VERSION is not a version number"
+  [[ $(pin LIFEOS_PIN_COMMIT) =~ ^[0-9a-f]{40}$ ]] || fail "LIFEOS_PIN_COMMIT is not a commit hash"
+  [[ $(pin LIFEOS_PIN_INSTALLER_SHA256) =~ ^[0-9a-f]{64}$ ]] || fail "LIFEOS_PIN_INSTALLER_SHA256 is not a sha256"
+  [[ $(pin LIFEOS_PIN_ARCHIVE_SHA256) =~ ^[0-9a-f]{64}$ ]] || fail "LIFEOS_PIN_ARCHIVE_SHA256 is not a sha256"
+  # shellcheck disable=SC2016 # literal text to find: the dollar signs are part of it
+  grep -qF 'LIFEOS_EXPECTED_SHA256="$PIN_ARCHIVE_SHA256"' "$s" || fail "50-lifeos.sh does not hand the installer the pinned digest"
+  # shellcheck disable=SC2016 # literal text to find: the dollar sign is part of it
+  grep -qF '"$PIN_INSTALLER_SHA256"' "$s" || fail "50-lifeos.sh does not check the bootstrap against its pin"
+  hits=$(grep -nE 'ourlifeos\.ai/install' "$s" | grep -vE '^[0-9]+:[[:space:]]*#' || true)
+  [ -z "$hits" ] || fail "50-lifeos.sh downloads the moving bootstrap from ourlifeos.ai: $hits"
+  grep -qE "LIFEOS_VERSION:[[:space:]]*\\\$\\{LIFEOS_VERSION:-$v\\}" "$ROOT/docker-compose.yml" \
+    || fail "the default LIFEOS_VERSION in docker-compose.yml is not the pinned $v"
+  grep -qxE "LIFEOS_VERSION=($v)?" "$ROOT/.env.example" || fail "LIFEOS_VERSION in .env.example is not the pinned $v"
+  echo "PASS lifeos-pin ($v)"
 }
 
 case ${1:-} in
@@ -138,6 +207,10 @@ case ${1:-} in
   broker-example) check_broker_example ;;
   broker-no-export) check_broker_no_export ;;
   no-root-agent-write) check_no_root_agent_write ;;
-  all) for c in no-name-fallback user-first pubkeys-only no-swallow no-su-interp bun-verify unknown-arch broker-example broker-no-export no-root-agent-write; do "$0" "$c" || exit 1; done ;;
-  *) echo "usage: $0 no-name-fallback|user-first|pubkeys-only|no-swallow|no-su-interp|bun-verify|unknown-arch|broker-example|broker-no-export|no-root-agent-write|all"; exit 2 ;;
+  version-unprivileged) check_version_unprivileged ;;
+  https-only) check_https_only ;;
+  gitignore-secrets) check_gitignore_secrets ;;
+  lifeos-pin) check_lifeos_pin ;;
+  all) for c in no-name-fallback user-first pubkeys-only no-swallow no-su-interp bun-verify unknown-arch broker-example broker-no-export no-root-agent-write version-unprivileged https-only gitignore-secrets lifeos-pin; do "$0" "$c" || exit 1; done ;;
+  *) echo "usage: $0 no-name-fallback|user-first|pubkeys-only|no-swallow|no-su-interp|bun-verify|unknown-arch|broker-example|broker-no-export|no-root-agent-write|version-unprivileged|https-only|gitignore-secrets|lifeos-pin|all"; exit 2 ;;
 esac

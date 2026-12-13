@@ -13,7 +13,12 @@ were not walked through there.
 ## 1. What you need
 
 - Docker with the Compose plugin: `docker compose version` must work. On Linux, that is Docker Engine with the
-  Compose plugin (the boot test ran on Docker Engine 29.10.1 with Compose v5.8.1). On a Mac, see the [Mac guide](docs/MAC.md).
+  Compose plugin (the boot test ran on Docker Engine 29.10.1 with Compose v5.8.1). Use **Docker Engine 28.3.3 or
+  newer**: in 28.2.0 to 28.3.2, after a firewalld reload, ports published only on `127.0.0.1` became reachable from
+  machines with a route to the Docker bridge network (CVE-2025-54388, fixed in 28.3.3; the
+  [Moby advisory](https://github.com/moby/moby/security/advisories/GHSA-x4rx-4gw3-53p4) says Rootless Mode and
+  Docker Desktop are not affected). Check yours with `docker version --format '{{.Server.Version}}'` (**not
+  tested** as typed). On a Mac, see the [Mac guide](docs/MAC.md).
 - An ssh client and an ssh key pair. Only the public key goes into the container.
 - A Claude account to log in to Claude Code inside the container.
 - About 4 GiB of memory for the container's machine. Claude Code asks for 4 GB or more.
@@ -40,6 +45,10 @@ Open `.env` and read it. Nothing in it is a secret, and nothing secret belongs i
 except on a machine with one CPU (see below): user `agent`, ssh port `2222` on `127.0.0.1`, container `lifeos-agent`,
 and no optional features.
 
+`CLAUDE_CODE_VERSION` must be the version in the lock file (`init/.claude-code/package-lock.json`). Another version is
+refused at the start with a message and the installed copy stays, unless you set `CLAUDE_CODE_ALLOW_UNLOCKED=yes`;
+then it is installed without the lock's integrity pins. Leave that empty unless you mean it.
+
 The container is limited to 2048 processes and threads (`PIDS_LIMIT`), 4 GiB of memory (`MEM_LIMIT`) and 2 CPUs
 (`CPU_LIMIT`). Raise them in `.env` if you run many agent sessions at once, then run `docker compose up -d` to
 recreate the container. Docker refuses to start the container when `CPU_LIMIT` is higher than the number of CPUs of
@@ -62,8 +71,11 @@ LifeOS has its own install terms: there is no warranty, and securing the machine
 in the [LifeOS project](https://github.com/danielmiessler/LifeOS) first.
 
 - **If you accept them**, set `LIFEOS_ACCEPT_RESPONSIBILITY=yes` in `.env`. At the first start, the container then
-  runs the official LifeOS installer as the agent user, for the version in `LIFEOS_VERSION`. The installer checks
-  the release it downloads against the project's published sha256 digest. This was tested with LifeOS 10.0.215.1.
+  runs the LifeOS installer as the agent user, for the one version this repository pins (`init/.lifeos/pins`;
+  `LIFEOS_VERSION` must be empty or equal to it). The installer script comes from `raw.githubusercontent.com` at a
+  pinned commit and the release archive from `github.com`; both must match a sha256 pinned in this repository, or
+  the install stops with a message. This pinned install was tested on Linux amd64 with LifeOS 10.0.215.1; on a Mac it
+  is **not tested** yet.
 - **If you leave it empty**, the container places nothing. You can run the LifeOS installer yourself over ssh later,
   following the LifeOS instructions (**not tested** in this container).
 
@@ -136,7 +148,8 @@ starts `~/.claude/LIFEOS/TOOLS/lifeos.ts`. The Apple Silicon tester ran `lifeos`
 
 All features are off. `.env.example` lists them in `AGENT_FEATURES`: `mux`, `dashboard`, `statusline`, `git` and
 `sudo`. `mux`, `dashboard`, `statusline` and `git` were started and checked on Linux amd64 and on the Mac with
-Colima. `sudo` turned on was tested on Linux amd64 only, not on a Mac. Turning on `sudo` weakens the container; the
+Colima. `sudo` turned on was tested on Linux amd64 and on Apple Silicon with Colima: it works with
+`NO_NEW_PRIVILEGES=false` and is refused with `true`. Turning on `sudo` weakens the container; the
 start log prints a warning when it is on. Read [docs/WHAT-IS-NOT-SAFE.md](docs/WHAT-IS-NOT-SAFE.md) first. `sudo`
 also needs `NO_NEW_PRIVILEGES=false` in `.env`: with the default `true`, no program can gain privileges through
 setuid, so sudo refuses to run and the start log says so. Both cases were measured on Linux amd64: with `false` the
@@ -185,6 +198,12 @@ create anywhere else in the agent's home, such as `~/notes.txt` or a shell profi
 layer and is gone after a recreate, and after a restore into a fresh volume. Put what you want to keep inside
 `~/.claude`.
 
+The same rule works the other way round: whatever the agent changes inside those paths on the volume, such as a hook
+in `~/.claude/settings.json`, a skill, or a LifeOS data file, **comes back after a recreate**. A recreate does not
+undo it. You get rid of such a change only with a restore from a backup you made before it, or with a new
+volume (which also removes your login and your LifeOS data). See
+[What is not safe](docs/WHAT-IS-NOT-SAFE.md#state-on-the-volume-survives-a-recreate).
+
 ## The extra volume next to `lifeos-container_config`
 
 `docker volume ls` shows one more volume with a long random name next to `lifeos-container_config`. The base image
@@ -199,5 +218,7 @@ it on a Mac: **not tested**). `docker compose down` leaves it; `docker compose d
 
 ## Back up and restore
 
-The commands are in the [Mac guide](docs/MAC.md#back-up-and-restore). They were tested on the Intel Mac with Colima,
+The backup file holds your Claude login, your LifeOS data and the ssh host keys, unencrypted (mode 600): see
+[what is in it](docs/MAC.md#back-up-and-restore) before you decide where to keep it. The commands are in the
+[Mac guide](docs/MAC.md#back-up-and-restore). They were tested on the Intel Mac with Colima,
 on Apple Silicon with Colima (by a tester) and on Linux amd64. Under Docker Desktop they are **not tested**.

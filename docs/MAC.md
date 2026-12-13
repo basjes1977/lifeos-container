@@ -16,7 +16,8 @@ command marked **not tested** was not run by anyone we know of: check it before 
   ssh, a restart, `colima stop` and `colima start`, and back-up and restore, and all passed. What the tester did
   not run is **not tested**: Docker Desktop on Apple Silicon. A second run on commit 82b0c85 (Colima 0.10.3, Docker
   Engine 29.5.2, `aarch64` in the machine) passed the hardening asserts and the boot test with every optional
-  feature except `sudo`: 24 PASS, 0 FAIL. `sudo` turned on was tested on Linux amd64 only, not on a Mac.
+  feature except `sudo`: 24 PASS, 0 FAIL. A third run on commit 7c31296 tested `sudo`
+  turned on: it works with `NO_NEW_PRIVILEGES=false` and is refused with `true`.
   Please report how it goes on your Mac.
 - About 4 GiB of memory to give to Colima, and some free disk space for its virtual machine.
 
@@ -144,6 +145,58 @@ without a restart policy did not come back by itself after `colima start` on the
 
 A restart of the Mac itself is **not tested**.
 
+## The container can reach services on your Mac
+
+**Measured by a tester** on an Apple Silicon Mac with Colima 0.10.3 (`vz`) and Docker 29.5.2: inside the container,
+`host.docker.internal` and `host.lima.internal` both resolve to `192.168.5.2`, and the container reached services
+that listened **only on the Mac's `127.0.0.1`**: a local REST API and a local model server both answered HTTP 200.
+Services that listen on all interfaces of the Mac were reachable too. Colima's default config maps
+`host.docker.internal` to `host.lima.internal` (read in `embedded/defaults/colima.yaml` of v0.10.3). The same
+address is reported in [Colima issue 1262](https://github.com/abiosoft/colima/issues/1262).
+
+What it means: the agent in the container can call whatever your Mac serves on loopback (a database, a dev server,
+a local API, a local model server) with the rights that service gives to anyone on that machine, which is
+often no login at all. The published ssh port is the opposite direction and does not change this. Not measured: the Intel Mac,
+and Docker Desktop (we make no claim for it).
+
+**What Lima documents.** The [Lima page on the default user-mode network](https://lima-vm.io/docs/config/network/user/)
+says the host's loopback addresses are `192.168.5.2`, reachable from the guest as `host.lima.internal`, "This
+includes services that listen only on the host's 127.0.0.1", and that `networkOpts.hostLoopback: false` (available
+since Lima v2.3) blocks it: DNS, outbound connections and `limactl shell` keep working, connections to
+`host.lima.internal` are refused, a host service on all interfaces is still reachable through the host's LAN
+address, and a proxy on the host's loopback becomes unreachable from the guest. It is only supported with
+`vmType: vz`, and not with a `user-v2` network. Lima v2.3.0 (6 November 2026) is the release that added it, per its
+release notes.
+
+**What we found for Colima, and what stays open.**
+
+- Colima 0.10.3 does not bundle Lima: the Homebrew formula lists `lima` as a dependency, and Colima runs the
+  `limactl` it finds. So the Lima version is the one you installed; the Intel test in this guide used Lima 2.3.1.
+  Which Lima the Apple Silicon tester had is not recorded.
+- The default config of Colima 0.10.3 (`colima start --edit`, and `embedded/defaults/colima.yaml`) has no setting
+  for it. Colima's [FAQ](https://colima.run/docs/faq/#are-lima-overrides-supported) says Lima overrides are
+  supported "by advanced users": `$HOME/.colima/_lima/_config/override.yaml`, applied before the instance config.
+- Colima 0.10.3 adds the Lima network `user-v2` to every machine it creates (`environment/vm/lima/yaml.go` in the
+  v0.10.3 source). Lima says `hostLoopback: false` is not supported with `user-v2`. So under Colima 0.10.3 the
+  option may be refused or have no effect. We did not run it (**not tested**), and we did not work out how the
+  `192.168.5.2` the tester saw fits together with `user-v2`, whose gateway Lima documents as `192.168.104.1`.
+
+**What to do.** Treat everything on your Mac's loopback as reachable from the container. Do not run services there
+that accept unauthenticated calls while the container is up, or stop them first. Moving a service from `127.0.0.1`
+to all interfaces does not help, it stays reachable. If you want to try the Lima setting anyway, this is the
+override from the Lima docs in the file the Colima FAQ names, **not tested** under Colima (stop and start Colima
+for it to apply, and check afterwards that the container can no longer reach a service on your Mac's loopback; how
+that check should look under your setup is up to you):
+
+```yaml
+# not tested under Colima: $HOME/.colima/_lima/_config/override.yaml
+networkOpts:
+  hostLoopback: false
+```
+
+What a container can reach of a Linux host (for example services on its bridge address) was not tested for this
+repository either, so we cannot call Linux safer in this respect.
+
 ## Back up and restore
 
 **Warning: according to Colima's documentation, `colima delete --data` deletes all container data for good, and with
@@ -156,8 +209,12 @@ data, the ssh host keys (private keys of the container's sshd), and the cached b
 multiplexer when `mux` is on; checksummed downloads, nothing secret). A tester measured a backup of about 72 MB on
 Apple Silicon; we did not measure how much of that is the binaries, and leaving them out of the archive is **not
 tested** (the scripts download them again when the cache is missing, which we read in `init/.lib.sh` but did not
-run without the cache). Keep the file as private as a password, under your home directory.
-The `.gitignore` of this repository keeps `lifeos-config-backup.tgz` out of git; move it out of the folder anyway.
+run without the cache). The file is **not encrypted**; mode 600 only keeps other users of your Mac out. Whoever
+gets the file gets the Claude login and the container's ssh host keys. Keep it as private as a password: not in a
+folder that is synced to a cloud service (for example iCloud Drive) or copied by a backup tool (for example Time
+Machine) unless you accept that copy, or encrypt it first. Encrypting it, and whether your own tools sync or
+copy the folder you chose, are **not tested** here. The `.gitignore` of this repository keeps
+`lifeos-config-backup.tgz` out of git; move it out of the repository folder anyway.
 
 Back up (tested on the Mac with Colima and on Linux amd64), in the repository folder. The archive is written by your
 own shell, so the file is yours and readable only by you (mode 600):

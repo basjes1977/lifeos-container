@@ -19,8 +19,14 @@ VOL=$LC_DATA/claude-home
 [ -L "$VOL" ] && die "$VOL is a link; refusing to touch it as root"
 mkdir -p "$VOL" || die "could not create $VOL"
 [ -d "$VOL" ] || die "$VOL is not a directory"
+# The walk runs only when the top has another owner (a new volume, a restore, a changed AGENT_UID): on a normal
+# restart root does not walk the agent's tree at all. stat without -L reads $VOL itself, which is not a link (above).
+vol_owner=$(stat -c %u:%g "$VOL") || die "could not read the owner of $VOL"
 # shellcheck disable=SC2153 # AGENT_UID is set by the sourced .lib.sh, which shellcheck does not follow
-chown -hR "$AGENT_UID:$AGENT_GID" "$VOL" || die "could not give $VOL to $AGENT_USER"
+if [ "$vol_owner" != "$AGENT_UID:$AGENT_GID" ]; then
+  log "$VOL belongs to $vol_owner, not $AGENT_UID:$AGENT_GID: giving the whole tree to $AGENT_USER"
+  chown -hR "$AGENT_UID:$AGENT_GID" "$VOL" || die "could not give $VOL to $AGENT_USER"
+fi
 
 # Everything else is the agent user's own files, so the agent user does it (run_as_agent). A real directory or file
 # left in the home (from before the link existed) is merged into the volume, never dropped.

@@ -5,6 +5,9 @@ set -u
 # shellcheck source=/dev/null
 . /custom-cont-init.d/.lib.sh
 
+# Login on port 22 stays closed unless this script reaches its end: the marker is removed first and written last.
+rm -f "$LC_LOGIN_OK" || die "could not remove $LC_LOGIN_OK"
+
 check_features
 
 # The named volume's top belongs to root, so the agent can create nothing there; the agent gets claude-home below it
@@ -48,27 +51,40 @@ run_as_agent sh -c '[ -e "$1" ] || [ -L "$1" ] || printf "%s\n" "[ -r ~/.bashrc 
   || warn "could not write $AGENT_HOME/.bash_profile as $AGENT_USER"
 
 # SSH login keys: built from the public key file the compose file mounts, nothing else.
+# Fail closed: when that file is missing or not valid, or the new keys cannot be installed, the keys of an earlier
+# start are removed as well, so a key that is no longer in the file stops working. Whether that removal works or not,
+# the login marker is not written, so 20-sshd.sh does not start sshd on port 22 in this start.
 KEYSRC=/run/lifeos-container/authorized_keys
+# keys_fail MESSAGE: remove the installed login keys (as the agent user, in its own home), then stop with MESSAGE
+keys_fail() {
+  if ! run_as_agent rm -f "$AGENT_HOME/.ssh/authorized_keys" || run_as_agent test -e "$AGENT_HOME/.ssh/authorized_keys"; then
+    die "$1 The login keys of the earlier start could not be removed from $AGENT_HOME/.ssh; sshd on port 22 is not started."
+  fi
+  die "$1 The login keys of the earlier start were removed, and sshd on port 22 is not started."
+}
 if [ -d "$KEYSRC" ]; then
-  die "$KEYSRC is a directory: the key file did not exist on the host when the container was created. Create it, then recreate the container."
+  keys_fail "$KEYSRC is a directory: the key file did not exist on the host when the container was created. Create it, then recreate the container."
 fi
-[ -r "$KEYSRC" ] || die "$KEYSRC is missing: mount a file with your public key(s), see .env.example (AUTHORIZED_KEYS_FILE)"
+[ -r "$KEYSRC" ] || keys_fail "$KEYSRC is missing: mount a file with your public key(s), see .env.example (AUTHORIZED_KEYS_FILE)."
 if grep -q 'PRIVATE KEY' "$KEYSRC"; then
-  die "$KEYSRC contains a private key. Mount a public key file (.pub) only, and remove the private key from it."
+  keys_fail "$KEYSRC contains a private key. Mount a public key file (.pub) only, and remove the private key from it."
 fi
 tmp=$(mktemp)
 grep -v '^[[:space:]]*\(#\|$\)' "$KEYSRC" >"$tmp"
-[ -s "$tmp" ] || { rm -f "$tmp"; die "$KEYSRC holds no public keys"; }
+[ -s "$tmp" ] || { rm -f "$tmp"; keys_fail "$KEYSRC holds no public keys."; }
 if ! ssh-keygen -l -f "$tmp"; then
   rm -f "$tmp"
-  die "$KEYSRC is not a list of valid public keys (one per line)"
+  keys_fail "$KEYSRC is not a list of valid public keys (one per line)."
 fi
 # Public keys only (checked above), so the agent user may read the staged copy; it installs them itself.
 chmod 644 "$tmp"
 if ! run_as_agent install -d -m 700 "$AGENT_HOME/.ssh" \
   || ! run_as_agent install -m 600 "$tmp" "$AGENT_HOME/.ssh/authorized_keys"; then
   rm -f "$tmp"
-  die "$AGENT_USER could not install its login keys in $AGENT_HOME/.ssh (is it a link to a file the agent does not own?)"
+  keys_fail "$AGENT_USER could not install its login keys in $AGENT_HOME/.ssh (is it a link to a file the agent does not own?)."
 fi
 rm -f "$tmp"
+start_id=$(lc_start_id)
+case $start_id in '' | *[!0-9]*) die "could not read the start time of pid 1, so the login marker cannot be written; sshd on port 22 is not started" ;; esac
+printf '%s\n' "$start_id" >"$LC_LOGIN_OK" || die "could not write $LC_LOGIN_OK; sshd on port 22 is not started"
 log "user $AGENT_USER (uid $AGENT_UID) ready, login keys installed"

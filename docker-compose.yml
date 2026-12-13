@@ -17,6 +17,9 @@ services:
       AGENT_FEATURES: ${AGENT_FEATURES:-}
       GIT_SAFE_DIRECTORIES: ${GIT_SAFE_DIRECTORIES:-}
       CLAUDE_CODE_VERSION: ${CLAUDE_CODE_VERSION:-2.1.346}
+      # "yes" installs a CLAUDE_CODE_VERSION that is not in the lock file, without its integrity pins. Empty (the
+      # default): such a version is refused and the installed copy stays. See .env.example.
+      CLAUDE_CODE_ALLOW_UNLOCKED: ${CLAUDE_CODE_ALLOW_UNLOCKED:-}
       DISABLE_AUTOUPDATER: "1"
       LIFEOS_VERSION: ${LIFEOS_VERSION:-10.0.215.1}
       # Stays empty until you set it yourself in .env. See INSTALL.md.
