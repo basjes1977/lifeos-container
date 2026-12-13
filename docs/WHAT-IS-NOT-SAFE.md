@@ -105,9 +105,10 @@ arm64 runner and on Apple Silicon with Colima.
 Measured by a tester on Apple Silicon with Colima 0.10.3 (`vz`) and Docker 29.5.2: `host.docker.internal` and
 `host.lima.internal` resolve in the container to `192.168.5.2`, and the container reached a local REST API and a
 local model server that listened only on the Mac's `127.0.0.1` (HTTP 200), and services on all interfaces too. This
-repository does not close it. Lima has an option for it (`networkOpts.hostLoopback: false`, since Lima v2.3, `vz`
-only, not with `user-v2`), but Colima 0.10.3 adds a `user-v2` network, and whether the option works under Colima is
-**not tested**. Docker Desktop is **not measured**. Everything and how to try the option:
+repository does not close it. Lima's option for it (`networkOpts.hostLoopback: false`) does not work under Colima
+0.10.3: measured, the VM then does not start, because Colima adds a `user-v2` network. What did close it, measured:
+one `iptables` rule in Docker's `DOCKER-USER` chain inside the VM; it is not persistent over a VM restart. Docker
+Desktop is **not measured**. The rule and how to keep it:
 [the Mac guide](MAC.md#the-container-can-reach-services-on-your-mac).
 
 ## State on the volume survives a recreate

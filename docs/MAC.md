@@ -172,26 +172,39 @@ release notes.
 
 - Colima 0.10.3 does not bundle Lima: the Homebrew formula lists `lima` as a dependency, and Colima runs the
   `limactl` it finds. So the Lima version is the one you installed; the Intel test in this guide used Lima 2.3.1.
-  Which Lima the Apple Silicon tester had is not recorded.
+  The Apple Silicon tester had Lima 2.3.0.
 - The default config of Colima 0.10.3 (`colima start --edit`, and `embedded/defaults/colima.yaml`) has no setting
   for it. Colima's [FAQ](https://colima.run/docs/faq/#are-lima-overrides-supported) says Lima overrides are
   supported "by advanced users": `$HOME/.colima/_lima/_config/override.yaml`, applied before the instance config.
 - Colima 0.10.3 adds the Lima network `user-v2` to every machine it creates (`environment/vm/lima/yaml.go` in the
-  v0.10.3 source). Lima says `hostLoopback: false` is not supported with `user-v2`. So under Colima 0.10.3 the
-  option may be refused or have no effect. We did not run it (**not tested**), and we did not work out how the
-  `192.168.5.2` the tester saw fits together with `user-v2`, whose gateway Lima documents as `192.168.104.1`.
+  v0.10.3 source). Lima says `hostLoopback: false` is not supported with `user-v2`. **Measured** by a tester on
+  Apple Silicon with Colima 0.10.3 and Lima 2.3.0: with that override the VM does not start, and Lima reports
+  "networkOpts.hostLoopback: false is not supported with a user-v2 network". So the Lima option is **no remedy
+  under Colima 0.10.3**: do not use it.
 
 **What to do.** Treat everything on your Mac's loopback as reachable from the container. Do not run services there
 that accept unauthenticated calls while the container is up, or stop them first. Moving a service from `127.0.0.1`
-to all interfaces does not help, it stays reachable. If you want to try the Lima setting anyway, this is the
-override from the Lima docs in the file the Colima FAQ names, **not tested** under Colima (stop and start Colima
-for it to apply, and check afterwards that the container can no longer reach a service on your Mac's loopback; how
-that check should look under your setup is up to you):
+to all interfaces does not help, it stays reachable.
+
+**What did close it, in the VM's firewall.** The same tester added one rule to Docker's `DOCKER-USER` chain inside
+the Colima VM (`colima ssh` opens a shell in the VM; Colima's help: "'colima ssh -- htop' will run htop"):
+
+```sh
+colima ssh -- sudo iptables -I DOCKER-USER -d 192.168.5.2 -j REJECT
+```
+
+**Measured**: after it, all four tested connections from the container to the Mac's loopback failed (curl exit 7),
+while outbound traffic and DNS kept working. Add `-p <profile>` after `colima` if you use a separate profile. The
+rule is **not persistent**: it is gone after the VM restarts, so add it again after every `colima start`.
+Colima's config has `provision` scripts, and the `ready` mode runs "after VM and container runtimes are ready"
+(Colima 0.10.3's default `colima.yaml`), which is where this rule would belong to survive a restart; that we did
+not run (**not tested**):
 
 ```yaml
-# not tested under Colima: $HOME/.colima/_lima/_config/override.yaml
-networkOpts:
-  hostLoopback: false
+# not tested: colima start --edit, then under provision:
+provision:
+  - mode: ready
+    script: iptables -C DOCKER-USER -d 192.168.5.2 -j REJECT 2>/dev/null || iptables -I DOCKER-USER -d 192.168.5.2 -j REJECT
 ```
 
 What a container can reach of a Linux host (for example services on its bridge address) was not tested for this

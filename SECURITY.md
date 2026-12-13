@@ -54,8 +54,9 @@ repository you ran. You will get an answer within a week.
   reaches services that listen only on the Mac's `127.0.0.1`. A tester measured it on Apple Silicon with Colima
   0.10.3 and Docker 29.5.2: `host.docker.internal` and `host.lima.internal` resolve in the container to
   192.168.5.2, and a local REST API and a local model server, both bound to `127.0.0.1` on the Mac, answered HTTP
-  200; services on all interfaces were reachable too. Whether it can be closed under Colima, and how, is **not
-  tested**; Docker Desktop was **not measured**. Details and what Lima documents:
+  200; services on all interfaces were reachable too. Lima's `hostLoopback: false` does not work under Colima
+  0.10.3 (measured: the VM does not start); one `iptables` rule in the VM closed it (measured, not persistent over a
+  VM restart). Docker Desktop was **not measured**. Details and what Lima documents:
   [the Mac guide](docs/MAC.md#the-container-can-reach-services-on-your-mac).
 - **State on the volume survives a recreate.** A hook, skill or setting the agent changes under `~/.claude`,
   `~/.claude.json` or `~/.config/LIFEOS` is still there after `docker compose up -d --force-recreate`. Only a
