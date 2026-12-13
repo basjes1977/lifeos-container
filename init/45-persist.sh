@@ -51,7 +51,9 @@ cat >/usr/local/bin/lifeos <<'LAUNCHER'
 # lifeos launcher, written by lifeos-container (45-persist.sh) at every start
 tool="$HOME/.claude/LIFEOS/TOOLS/lifeos.ts"
 if [ ! -f "$tool" ]; then
-  echo "lifeos: LifeOS is not installed in $HOME/.claude yet. See INSTALL.md." >&2
+  echo "lifeos: $tool does not exist yet, so the LifeOS first run has not been done (or LifeOS was not placed)." >&2
+  echo "lifeos: if the start log says 'LifeOS ... placed', run claude and type /LifeOS setup (INSTALL.md, step 8)." >&2
+  echo "lifeos: if it says 'LifeOS not placed', see INSTALL.md, step 4." >&2
   exit 1
 fi
 exec /usr/local/bin/bun "$tool" "$@"

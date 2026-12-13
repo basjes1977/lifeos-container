@@ -1,6 +1,6 @@
 #!/bin/bash
 # 40-claude-code.sh - Claude Code at the pinned version, installed from a lock file in a staging directory first.
-# The packages come from init/claude-code/package-lock.json (npm ci checks every tarball against the integrity hash in
+# The packages come from init/.claude-code/package-lock.json (npm ci checks every tarball against the integrity hash in
 # the lock), npm runs as the unprivileged user "nobody" with --ignore-scripts, and the finished tree is handed to root
 # and stays read-only for everyone else. The working binary is replaced only when the new one starts, so a failed
 # install (no network, a restart in the middle of npm) never leaves the container without a working `claude`.
@@ -13,7 +13,8 @@ case $ARCH in
   x86_64) CC_PLATFORM=linux-x64-musl ;;
   aarch64) CC_PLATFORM=linux-arm64-musl ;; # not verified: not run on arm64 Alpine here
 esac
-CC_SRC=/custom-cont-init.d/claude-code
+# the dot keeps the image's init runner from trying to run the folder (it runs everything executable in the folder)
+CC_SRC=/custom-cont-init.d/.claude-code
 CC_ROOT=/usr/local/lib/claude-code
 CC_OLD_LAYOUT=/usr/local/lib/node_modules/@anthropic-ai/claude-code # where earlier versions of this script installed it
 CC_BIN_REL=node_modules/@anthropic-ai/claude-code-$CC_PLATFORM/claude
@@ -23,6 +24,8 @@ CC_NPM_USER=nobody
 CC_WANT=$(env_get CLAUDE_CODE_VERSION)
 CC_LOCK_VER=$(sed -n '/"node_modules\/@anthropic-ai\/claude-code": {/,/"version"/s/.*"version": "\([^"]*\)".*/\1/p' "$CC_SRC/package-lock.json" 2>/dev/null | head -n1)
 CC_TARGET=${CC_WANT:-$CC_LOCK_VER}
+# a restart between the two moves of the swap below leaves the working copy in .old: put it back first
+[ ! -d "$CC_ROOT" ] && [ -d "$CC_ROOT.old" ] && mv "$CC_ROOT.old" "$CC_ROOT"
 CC_HAVE=$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$CC_ROOT/node_modules/@anthropic-ai/claude-code/package.json" 2>/dev/null | head -n1)
 
 cc_ok() { [ -x "$1" ] && timeout 30 "$1" --version >/dev/null 2>&1; }
@@ -59,10 +62,11 @@ cc_install() {
     return 1
   fi
   rm -rf "$CC_STAGE/.npm-cache"
-  printf 'npm_uid=%s mode=%s version=%s\n' "$owner" "$mode" "$ver" >"$CC_STAGE/.lifeos-install" || return 1
-  # from here on only root can change the tree
+  # from here on only root can change the tree; the record is written after that, so root follows nothing npm's user placed
   chown -hR root:root "$CC_STAGE" || return 1
   chmod -R go-w "$CC_STAGE" || return 1
+  rm -f "$CC_STAGE/.lifeos-install"
+  printf 'npm_uid=%s mode=%s version=%s\n' "$owner" "$mode" "$ver" >"$CC_STAGE/.lifeos-install" || return 1
   # the new binary must start for an unprivileged user before it replaces anything
   if [ ! -x "$CC_STAGE/$CC_BIN_REL" ] || ! timeout 30 s6-setuidgid "$CC_NPM_USER" "$CC_STAGE/$CC_BIN_REL" --version >/dev/null 2>&1; then
     return 1
@@ -82,7 +86,7 @@ if [ -z "$CC_LOCK_VER" ]; then
   warn "no readable lock file at $CC_SRC/package-lock.json: claude-code is installed without integrity pins"
 elif [ "$CC_TARGET" != "$CC_LOCK_VER" ]; then
   CC_MODE=free
-  warn "CLAUDE_CODE_VERSION $CC_TARGET is not the version in the lock ($CC_LOCK_VER): it is installed without integrity pins (npm still runs unprivileged with --ignore-scripts). To pin it, regenerate init/claude-code/package-lock.json"
+  warn "CLAUDE_CODE_VERSION $CC_TARGET is not the version in the lock ($CC_LOCK_VER): it is installed without integrity pins (npm still runs unprivileged with --ignore-scripts). To pin it, regenerate init/.claude-code/package-lock.json"
 fi
 [ -n "$CC_TARGET" ] || die "CLAUDE_CODE_VERSION is not set and there is no lock file to take a version from"
 

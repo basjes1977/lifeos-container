@@ -60,7 +60,7 @@ jobs:
         run: bash scripts/boot-test.sh --assert sshd-listen
       - name: Capabilities, no-new-privileges, health and the locked Claude Code install
         run: bash scripts/boot-test.sh --assert caps --assert no-new-privs --assert health --assert cc-lock
-      - name: Every feature works under the default limits
+      - name: The default limits are set, and every start-up script exits 0 with all features under them
         run: bash scripts/boot-test.sh --features all --stub-lifeos --assert limits
       - name: sshd allows only the dashboard tunnel, and what must be closed is closed
         run: bash scripts/boot-test.sh --features dashboard --stub-lifeos --assert sshd-restrict --assert net-closed

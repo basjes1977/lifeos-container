@@ -236,14 +236,14 @@ FAILED=0
 pass() { echo "PASS $1"; }
 bad() { echo "FAIL $1: $2"; FAILED=1; }
 
-# cc-lock: Claude Code came from the lock file (every package has a resolved URL and an integrity hash), npm ran as an
+# cc-lock: Claude Code came from the lock file (every package has an integrity hash), npm ran as an
 # unprivileged uid (the install record is written by init/40-claude-code.sh from the owner of what npm created, and the
 # script refuses uid 0), the installed copy is the locked one and belongs to root, and claude starts for the agent.
 assert_cc_lock() {
   local name=cc-lock out ver
   # shellcheck disable=SC2016 # the script runs inside the container; its variables expand there
   out=$(in_ct sh -c '
-    r=/usr/local/lib/claude-code; l=/custom-cont-init.d/claude-code/package-lock.json
+    r=/usr/local/lib/claude-code; l=/custom-cont-init.d/.claude-code/package-lock.json
     info=$(cat $r/.lifeos-install 2>/dev/null) || { echo "no install record in $r"; exit 1; }
     uid=${info#npm_uid=}; uid=${uid%% *}
     case $uid in "" | *[!0-9]* | 0) echo "npm ran as uid \"$uid\" (record: $info)"; exit 1 ;; esac
@@ -436,6 +436,8 @@ assert_one() {
         printf '%s' "$log" | grep -q "\[custom-init\] $s: exited 0" || { bad "$name" "$s did not exit 0 on the last start"; return; }
       done
       printf '%s' "$log" | grep -q 'is not an executable file' && { bad "$name" "a script lost its execute bit"; return; }
+      # anything else the init runner ran (a folder, a stray file) must exit 0 too
+      printf '%s' "$log" | grep -E '\[custom-init\] .*: exited [1-9]' >/dev/null && { bad "$name" "$(printf '%s' "$log" | grep -E -m1 '\[custom-init\] .*: exited [1-9]')"; return; }
       pass "$name"
       ;;
     sshd-nopass)

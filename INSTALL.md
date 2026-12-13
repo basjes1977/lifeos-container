@@ -3,10 +3,12 @@
 This guide takes you from nothing to LifeOS in a container. On a Mac, do the [Mac guide](docs/MAC.md) first: it
 installs and starts Colima, and then sends you back here.
 
-**How to read this guide.** The steps were run on an Intel Mac with Colima and with Docker Desktop. A command with
-no label was run there, or comes straight from the files in this repository. A command marked **not tested** was
-not run by the maintainers: check it before you rely on it. On Linux amd64 the boot test was run (start, ssh,
-second start, optional features); the manual steps of this guide were not walked through there.
+**How to read this guide.** The steps were run on an Intel Mac with Colima and with Docker Desktop, and a tester ran
+the boot test, the hardening asserts, ssh, restart, `colima stop` and `colima start`, and back-up and restore on an
+Apple Silicon Mac (macOS 27, Colima 0.10.3). A command with no label was run on one of those, or comes straight from the files in
+this repository. A command marked **not tested** was not run by anyone we know of: check it before you rely on it.
+On Linux amd64 the boot test was run (start, ssh, second start, optional features); the manual steps of this guide
+were not walked through there.
 
 ## 1. What you need
 
@@ -19,9 +21,11 @@ second start, optional features); the manual steps of this guide were not walked
 ## 2. Get the repository
 
 ```sh
-git clone https://github.com/basjes1977/lifeos-container.git   # not tested: the repository is not public yet
+git clone https://github.com/basjes1977/lifeos-container.git
 cd lifeos-container
 ```
+
+The repository is public, and the clone worked for the Apple Silicon tester.
 
 On a Mac, keep the folder under your home directory. Colima shares only your home directory with its virtual
 machine, and a bind mount from anywhere else arrives in the container as an empty directory.
@@ -32,8 +36,9 @@ machine, and a bind mount from anywhere else arrives in the container as an empt
 cp .env.example .env
 ```
 
-Open `.env` and read it. Nothing in it is a secret, and nothing secret belongs in it. The defaults work as they are:
-user `agent`, ssh port `2222` on `127.0.0.1`, container `lifeos-agent`, and no optional features.
+Open `.env` and read it. Nothing in it is a secret, and nothing secret belongs in it. The defaults work as they are,
+except on a machine with one CPU (see below): user `agent`, ssh port `2222` on `127.0.0.1`, container `lifeos-agent`,
+and no optional features.
 
 The container is limited to 2048 processes and threads (`PIDS_LIMIT`), 4 GiB of memory (`MEM_LIMIT`) and 2 CPUs
 (`CPU_LIMIT`). Raise them in `.env` if you run many agent sessions at once, then run `docker compose up -d` to
@@ -75,6 +80,12 @@ ssh answers before the start-up scripts are done. Run `docker logs lifeos-agent`
 `[ls.io-init] done.` The first start downloads Claude Code, bun and the base packages, so it takes longer than the
 next ones. A line with `ERROR` or `WARNING` tells you what went wrong.
 
+`docker logs` keeps the log of every start of this container. After a restart, an
+old `[ls.io-init] done.` is still in it, so waiting for that line can end too early. Show only the new part with
+`docker logs --since=2m lifeos-agent` (`--since` takes a timestamp or a duration such as `2m`; from the
+[docker container logs](https://docs.docker.com/reference/cli/docker/container/logs/) reference). Take a duration that
+reaches back to the moment you started, or a timestamp such as `--since 2026-12-13T10:00:00`.
+
 ## 6. Log in over ssh
 
 ```sh
@@ -107,23 +118,32 @@ reach. You log in once inside the container.
 ## 8. The LifeOS first run
 
 After the installer has placed LifeOS, it names the next step: start Claude Code and run `/LifeOS setup`, which
-asks three questions (tested on the Mac with Colima).
+asks three questions (tested on the Intel Mac with Colima). Do this before you use the `lifeos` command.
 
 ```sh
 claude          # then type /LifeOS setup
 ```
 
-After that first run, the `lifeos` command on the PATH starts a LifeOS session (tested on the Mac with Colima). Until LifeOS
-is installed, `lifeos` says so and points back to this guide.
+After that first run, the `lifeos` command on the PATH starts a LifeOS session (tested on the Intel Mac with Colima).
+
+"LifeOS placed" in the start log only means the installer put the LifeOS skill in `~/.claude`. The `lifeos` command
+starts `~/.claude/LIFEOS/TOOLS/lifeos.ts`. The Apple Silicon tester ran `lifeos` before `/LifeOS setup` and got
+"LifeOS is not installed", although the start log said "LifeOS placed". Why, and whether it works after
+`/LifeOS setup`, was not checked there (**not tested** on Apple Silicon). On the Intel Mac it did work after
+`/LifeOS setup`. That the file only appears with `/LifeOS setup` was not checked in the LifeOS source (not verified).
 
 ## 9. Optional features
 
 All features are off. `.env.example` lists them in `AGENT_FEATURES`: `mux`, `dashboard`, `statusline`, `git` and
 `sudo`. `mux`, `dashboard`, `statusline` and `git` were started and checked on Linux amd64 and on the Mac with
-Colima; `sudo` turned on is **not tested**. Turning on `sudo` weakens the container; the start log prints a warning
-when it is on. Read [docs/WHAT-IS-NOT-SAFE.md](docs/WHAT-IS-NOT-SAFE.md) first. `sudo` also needs
-`NO_NEW_PRIVILEGES=false` in `.env`: with the default `true`, no program can gain privileges through setuid, so sudo
-refuses to run and the start log says so (**not tested**).
+Colima. `sudo` turned on was tested on Linux amd64 only, not on a Mac. Turning on `sudo` weakens the container; the
+start log prints a warning when it is on. Read [docs/WHAT-IS-NOT-SAFE.md](docs/WHAT-IS-NOT-SAFE.md) first. `sudo`
+also needs `NO_NEW_PRIVILEGES=false` in `.env`: with the default `true`, no program can gain privileges through
+setuid, so sudo refuses to run and the start log says so. Both cases were measured on Linux amd64: with `false` the
+`sudo-default` check passes with sudo working, with `true` sudo is refused and the log carries the warning.
+
+**If you update and had sudo on:** no-new-privileges is now on by default, so after the update sudo is refused
+until `NO_NEW_PRIVILEGES=false` is in your `.env`. Add it and run `docker compose up -d` to recreate the container.
 
 The dashboard listens on `127.0.0.1:31337` inside the container and is not published. The [Mac guide](docs/MAC.md#the-dashboard)
 shows the ssh tunnel to reach it; it works the same on Linux.
@@ -144,15 +164,40 @@ Linux amd64, Colima and Docker Desktop). `bash scripts/boot-test.sh --features a
 no-symlink-follow` checks that the agent user cannot change a root-owned file through a symlink it places. Evidence stays in `.harness/evidence`.
 
 The checks for the hardening (capabilities, no-new-privileges, limits, the healthcheck, the sshd restrictions and
-what must be closed from outside) are **not tested** yet:
+what must be closed from outside) passed on Linux amd64, on GitHub's arm64 runner and on Apple Silicon with Colima:
 
 ```sh
-# not tested
-bash scripts/boot-test.sh --assert caps --assert no-new-privs --assert health
-bash scripts/boot-test.sh --features all --stub-lifeos --assert limits --assert sshd-restrict --assert net-closed
+bash scripts/boot-test.sh --assert caps --assert no-new-privs --assert health --assert cc-lock
+bash scripts/boot-test.sh --features all --stub-lifeos --assert limits
+bash scripts/boot-test.sh --features dashboard --stub-lifeos --assert sshd-restrict --assert net-closed
 ```
+
+`net-closed` needs the dashboard feature: without something listening on `127.0.0.1:31337` it cannot show that the
+port is not published, and it fails on purpose.
+
+## What stays and what goes
+
+`docker compose up -d --force-recreate` and `docker compose down` followed by `up` make a new container. What
+survives is what sits on the named volume (mounted at `/data`): `~/.claude` (the Claude login and the LifeOS program
+files), `~/.claude.json`, `~/.config/LIFEOS` (your LifeOS data) and the ssh host keys, plus the cached binaries.
+The three paths in the agent's home are links that `init/45-persist.sh` makes again at every start. A file you
+create anywhere else in the agent's home, such as `~/notes.txt` or a shell profile, lives in the container's own
+layer and is gone after a recreate, and after a restore into a fresh volume. Put what you want to keep inside
+`~/.claude`.
+
+## The extra volume next to `lifeos-container_config`
+
+`docker volume ls` shows one more volume with a long random name next to `lifeos-container_config`. The base image
+`linuxserver/openssh-server` declares `VOLUME /config` in its Dockerfile (read at the `10.3_p1-r2-ls246` tag and at
+`master`, via raw.githubusercontent.com), and Docker makes an anonymous volume for such a path when you do not mount
+anything there. This repository mounts its named volume at `/data` instead, so that anonymous volume holds only the
+image's own `/config` files, none of your state (per the comment in `docker-compose.yml`; we did not look inside
+it on a Mac: **not tested**). `docker compose down` leaves it; `docker compose down -v` removes the named volume
+**and** anonymous volumes attached to the containers, per the
+[docker compose down](https://docs.docker.com/reference/cli/docker/compose/down/) reference. Because `-v` also deletes
+`lifeos-container_config`, with your login and LifeOS, make a backup first.
 
 ## Back up and restore
 
-The commands are in the [Mac guide](docs/MAC.md#back-up-and-restore). They were tested on the Mac with Colima and
-on Linux amd64. Under Docker Desktop they are **not tested**.
+The commands are in the [Mac guide](docs/MAC.md#back-up-and-restore). They were tested on the Intel Mac with Colima,
+on Apple Silicon with Colima (by a tester) and on Linux amd64. Under Docker Desktop they are **not tested**.

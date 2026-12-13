@@ -40,7 +40,9 @@ repository you ran. You will get an answer within a week.
   the container, the agent can use and send.
 - **Content the agent reads is untrusted input.** A web page, a mail or a file can contain instructions. The
   container does not make the agent obey them less.
-- **The network.** The container has outbound access. Nothing here filters it.
+- **The network.** The container has outbound access. Nothing here filters it. What we measured about closing it
+  (an `internal` network with a proxy, and the DNS pitfall), on Linux only, is in
+  [docs/WHAT-IS-NOT-SAFE.md](docs/WHAT-IS-NOT-SAFE.md#outgoing-traffic-is-not-filtered).
 - **The machine under the container.** A container shares a kernel with its host, and on a Mac the Docker setup runs
   in a virtual machine. A flaw in either is outside this repository. Whoever can use the Docker daemon on the host
   controls the container.
@@ -49,8 +51,8 @@ repository you ran. You will get an answer within a week.
   step closer to the host, and the no-new-privileges setting it needs turned off stops guarding every other setuid
   program in the container too.
 - **Binding to loopback on a Mac.** On Linux the SSH port is published on `127.0.0.1` only. On the test Mac the
-  published port could not be reached from the LAN, under Colima and under Docker Desktop. Apple Silicon is not
-  tested.
+  published port could not be reached from the LAN, under Colima and under Docker Desktop. On Apple Silicon that
+  check was not part of the tester's run (**not tested**).
 
 More, with the reasoning, in [docs/WHAT-IS-NOT-SAFE.md](docs/WHAT-IS-NOT-SAFE.md).
 
