@@ -1,0 +1,5 @@
+.harness/
+.env
+authorized_keys
+lifeos-config-backup.tgz
+*.tgz

@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Shellcheck and compose file
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Shellcheck every shell script
+        run: git ls-files -z '*.sh' | xargs -0 shellcheck
+      - name: Validate the compose file
+        run: docker compose config -q
+
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-24.04
+    env:
+      GITLEAKS_VERSION: "8.30.1"
+      GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Install gitleaks, checked against a pinned checksum
+        run: |
+          curl -fsSL -o gitleaks.tar.gz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+      - name: Scan the repository and its history
+        run: ./gitleaks detect --source . --no-banner
+
+  boot:
+    name: Boot test on ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Every start-up script exits 0 on an empty volume
+        run: bash scripts/boot-test.sh --assert scripts-exit0
+      - name: The lifeos launcher is on PATH
+        run: bash scripts/boot-test.sh --features none --assert lifeos
+      - name: sshd listens
+        run: bash scripts/boot-test.sh --assert sshd-listen
+      - name: The agent user cannot change a root-owned file through a symlink
+        run: bash scripts/boot-test.sh --features all --stub-lifeos --assert no-symlink-follow

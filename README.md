@@ -1,0 +1,200 @@
+<p align="center">
+  <img src="assets/banner.svg" alt="lifeos-container" width="720">
+</p>
+
+**Run LifeOS in a container you reach over ssh, on Linux or on a Mac, and know what the container does and does not protect.**
+
+<div align="center">
+
+[![CI](https://github.com/basjes1977/lifeos-container/actions/workflows/ci.yml/badge.svg)](https://github.com/basjes1977/lifeos-container/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-60A5FA?style=flat)](LICENSE)
+[![For LifeOS](https://img.shields.io/badge/For-LifeOS-111827?style=flat)](https://github.com/danielmiessler/LifeOS)
+[![Tested with LifeOS 10.0.215.1](https://img.shields.io/badge/Tested%20with%20LifeOS-10.0.215.1-16A34A?style=flat)](#compatibility)
+[![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat)](docker-compose.yml)
+
+</div>
+
+**[Install](INSTALL.md)** · **[Mac guide](docs/MAC.md)** · **[What is not safe](docs/WHAT-IS-NOT-SAFE.md)** · **[Security](SECURITY.md)**
+
+## The problem
+
+LifeOS gives an AI agent a shell on your machine. You want that agent to work without asking you about every
+command. You do not want it to work on your own laptop's files while it does.
+
+A container is the usual answer. But LifeOS has no container guide. Its background services expect systemd or
+launchd, and a container has neither. Anthropic's dev-container guide covers a container your editor opens, not a
+box you ssh into and leave running. So you are left to work out the volume, the login, the user, the ports and
+the versions yourself.
+
+**This repository gives you one compose file and a few start-up scripts. You follow one guide and get LifeOS in a
+container, with the login and your data on one volume, and an honest list of what that container does not stop.**
+
+> [!NOTE]
+> This is a community add-on, not part of LifeOS. It is not an official LifeOS install path. For LifeOS itself, go
+> to the [LifeOS project](https://github.com/danielmiessler/LifeOS).
+
+## What it looks like
+
+```console
+$ docker compose up -d
+$ docker logs lifeos-agent
+…
+[lifeos-container] user agent (uid 1000) ready, login keys installed
+…
+[lifeos-container] base packages present
+…
+[lifeos-container] state links and launcher ready
+…
+[lifeos-container] LifeOS 10.0.215.1 placed. Next: log in to Claude over ssh and run the first run, see INSTALL.md.
+…
+[ls.io-init] done.
+$ ssh -p 2222 agent@127.0.0.1
+```
+
+This block is not a captured log. It is put together from messages the start-up scripts print, with the default
+settings; `…` marks lines left out. The last image line, `[ls.io-init] done.`, is the one to wait for.
+
+## What you get
+
+- **One container, one volume.** Everything that must survive lives on the named volume at `/data`: the Claude
+  login, LifeOS and its data, the ssh host keys and a checked cache of bun and the optional multiplexer. Claude Code
+  and the Alpine packages live in the container itself: a recreate downloads them again, so it needs the network,
+  and ends in the same state.
+- **Key-only ssh on loopback.** The ssh port is published on `127.0.0.1` only. Password login is off.
+- **Pinned versions.** The base image is pinned by tag and digest. Claude Code, bun and LifeOS have pinned
+  versions, and Claude Code's own auto-updater is off. bun is checked against its published checksum.
+- **The right binaries for your CPU.** The scripts pick the amd64 or arm64 build of each binary.
+- **Nothing extra unless you ask.** No added Linux capabilities, no host networking, no sudo. A multiplexer, the
+  LifeOS dashboard, a statusline refresher and sudo are features that stay off until you name them.
+- **A boot test.** `scripts/boot-test.sh` starts a throwaway copy of the container and checks what the scripts did.
+
+## Quick start
+
+On a Mac, start with the [Mac guide](docs/MAC.md): it sets up Colima first. Then, in the repository folder:
+
+```sh
+cp .env.example .env
+cp ~/.ssh/id_ed25519.pub authorized_keys   # not tested as written: any PUBLIC key file
+docker compose up -d
+docker logs lifeos-agent                   # wait for: [ls.io-init] done.
+ssh -p 2222 agent@127.0.0.1
+claude auth login
+```
+
+Before the first `docker compose up -d`, read the LifeOS install terms and decide on
+`LIFEOS_ACCEPT_RESPONSIBILITY` in `.env`. [INSTALL.md](INSTALL.md) has every step, and says for each one whether
+it was tested.
+
+## How it fits together
+
+```text
+  your computer (Linux, or a Mac with Colima)
+  +-----------------------------------------------------------+
+  |  ssh -p 2222 agent@127.0.0.1                              |
+  |        |                                                  |
+  |        v   port published on 127.0.0.1 only               |
+  |  +-----------------------------------------------------+  |
+  |  | container lifeos-agent (Alpine, sshd, s6-overlay)   |  |
+  |  |                                                     |  |
+  |  |  start-up scripts (./init, mounted read-only)       |  |
+  |  |    user -> sshd -> packages -> bun -> Claude Code   |  |
+  |  |    -> links into /data -> LifeOS -> features        |  |
+  |  |                                                     |  |
+  |  |  ~/.claude, ~/.claude.json, ~/.config/LIFEOS        |  |
+  |  |        |  symlinks, made again at every start       |  |
+  |  |        v                                            |  |
+  |  |  /data    <- named volume: login, LifeOS, keys      |  |
+  |  +-----------------------------------------------------+  |
+  +-----------------------------------------------------------+
+  On a Mac the container runs inside the Colima VM, and only
+  your home directory is shared with that VM.
+```
+
+## Compatibility
+
+Tested with LifeOS **10.0.215.1**, Claude Code **2.1.346** and bun **1.4.5**, on the base image
+`linuxserver/openssh-server` `10.3_p1-r2-ls246`.
+
+| Host | Runtime | Status |
+|---|---|---|
+| Linux amd64 | Docker Engine 29.10.1 with Compose v5.8.1 | tested: boot test with a second start and a recreate, optional features, symlink test, back-up and restore |
+| Linux arm64 | Docker Engine with the Compose plugin | not tested |
+| macOS Intel (macOS 26, 16 GiB) | Colima v0.10.3 (`vz`, `virtiofs`) with Lima v2.3.1 | tested: boot test with a second start, symlink test, back-up and restore |
+| macOS Intel (macOS 26, 16 GiB) | Docker Desktop (engine 29.9.3) | tested: boot test with a second start, symlink test |
+| macOS Apple Silicon | Colima | not tested |
+
+What "tested" covers on the Intel Mac:
+
+- The boot test with the default settings: every start-up script exits 0, sshd listens, password login is off,
+  bun and Claude Code are the builds for the CPU, the three state links exist, no optional feature runs and sudo
+  is off.
+- A port published on `127.0.0.1` cannot be reached from the LAN, under Colima and under Docker Desktop.
+- On Colima: the named volume survives `colima stop` and `colima start`, and the container comes back by itself
+  (`restart: unless-stopped`); `claude auth login` over ssh works and the login survives
+  `docker compose up -d --force-recreate`; with `LIFEOS_ACCEPT_RESPONSIBILITY=yes` the first start places LifeOS
+  10.0.215.1 through the official installer; after `/LifeOS setup` the `lifeos` command starts a session that
+  answers; back-up and restore bring back the login and the LifeOS data (measured before the volume moved to
+  `/data`; the current commands were run again and brought back the agent's files and the ssh host key).
+- On Linux amd64: the same boot test, plus `lifeos` on the PATH, a second start, a recreate, and back-up and restore.
+- On all three: the symlink test, which plants links as the agent user and checks that no root-owned file changes.
+
+The optional features `mux`, `dashboard`, `statusline` and `git` were started and checked on Linux amd64 and on
+the Mac with Colima.
+
+Not tested yet: `sudo` turned on, `colima delete`, a restart of the Mac, Apple Silicon, Linux arm64, LifeOS on
+Linux and under Docker Desktop, back-up and restore under Docker Desktop, and the CI workflow.
+
+## What goes over the network
+
+This repository runs no telemetry of its own. What leaves the container:
+
+- **At start-up**, only what is missing is fetched (after a recreate: Claude Code and the Alpine packages; bun and the multiplexer
+  come from the cache on the volume when their version and checksum match): the base image from `ghcr.io`, Alpine packages
+  from the Alpine mirrors, Claude Code from the npm registry, bun from its GitHub releases, and with the `mux`
+  feature the multiplexer from its GitHub releases.
+- **With `LIFEOS_ACCEPT_RESPONSIBILITY=yes`**, the LifeOS installer from `ourlifeos.ai` and the LifeOS release it
+  downloads.
+- **Once you use it**, Claude Code talks to Anthropic, and LifeOS and the agent reach whatever they are asked to.
+  The container's outbound access is not filtered.
+
+Inbound, only the ssh port is published, on `127.0.0.1`.
+
+## Security
+
+A container limits what the agent can do to the machine it runs on. It does not limit what the agent does with
+what it can read inside the container.
+
+- **What it protects.** The agent works on the container's files, not on your own. If it breaks its system, a
+  recreate brings it back. The ssh port is not reachable from your network. No Linux capabilities are added, and
+  sudo is off.
+- **What it does not protect.** Anthropic's dev-container guide warns that a container does not stop a malicious
+  project from exfiltrating what is inside it, including the Claude Code credentials, when permission prompts are
+  skipped. Do not mount host secrets such as `~/.ssh` or cloud credential files. Prefer tokens that are scoped to
+  one repository or expire soon. Content the agent reads can carry instructions, and outbound traffic is not
+  filtered.
+
+[SECURITY.md](SECURITY.md) lists what counts as a vulnerability and how to report it privately.
+[docs/WHAT-IS-NOT-SAFE.md](docs/WHAT-IS-NOT-SAFE.md) names the weak points of the setup this repository came from.
+
+## Tests
+
+`scripts/boot-test.sh` starts the container from this repository on an empty volume, under a throwaway project
+name, key, port and volume, and checks the result. It removes the copy afterwards and keeps its evidence in
+`.harness/evidence`. It does not touch a container you already run. The `scripts/check-*.sh` scripts check the
+compose file, the start-up scripts, CI and the docs without starting anything.
+
+## Credits
+
+Built for [LifeOS](https://github.com/danielmiessler/LifeOS), which is Daniel Miessler's project. If you are new
+here, start with LifeOS itself. The container is based on the
+[linuxserver.io openssh-server image](https://docs.linuxserver.io/images/docker-openssh-server/), and the Mac route
+uses [Colima](https://github.com/abiosoft/colima).
+
+## Support the project
+
+If this saved you time, the **Sponsor** button at the top of this repository links to a donation page. A donation
+does not buy support, features or priority; it says thanks.
+
+## License
+
+[MIT](LICENSE)

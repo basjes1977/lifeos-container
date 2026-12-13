@@ -1,0 +1,42 @@
+# lifeos-container: LifeOS in one container, reached over ssh.
+# Copy .env.example to .env, put your public key in ./authorized_keys, then: docker compose up -d
+name: lifeos-container
+
+services:
+  agent:
+    # Pinned to a version tag and the digest of its multi-arch manifest (amd64 and arm64).
+    image: ghcr.io/linuxserver/openssh-server:10.3_p1-r2-ls246@sha256:ae9a29b4d2cc60991396f770ada9b63bff70dbbdc270975db8abf0d319109dcf
+    container_name: ${CONTAINER_NAME:-lifeos-agent}
+    # brings the container back after `colima stop` / `colima start` (tested on an Intel Mac)
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Etc/UTC}
+      AGENT_USER: ${AGENT_USER:-agent}
+      AGENT_UID: ${AGENT_UID:-1000}
+      # Comma-separated. Empty means no optional feature. Known: mux, dashboard, statusline, git, sudo.
+      AGENT_FEATURES: ${AGENT_FEATURES:-}
+      GIT_SAFE_DIRECTORIES: ${GIT_SAFE_DIRECTORIES:-}
+      CLAUDE_CODE_VERSION: ${CLAUDE_CODE_VERSION:-2.1.346}
+      DISABLE_AUTOUPDATER: "1"
+      LIFEOS_VERSION: ${LIFEOS_VERSION:-10.0.215.1}
+      # Stays empty until you set it yourself in .env. See INSTALL.md.
+      LIFEOS_ACCEPT_RESPONSIBILITY: ${LIFEOS_ACCEPT_RESPONSIBILITY:-}
+    volumes:
+      # All state: the Claude login, LifeOS and its data (claude-home), host keys and cached binaries (root only).
+      # Mounted at /data, not at the image's /config: the image changes the owner of everything under /config at
+      # every start, following symlinks. /config keeps only the image's own files. The volume keeps its name, so an
+      # existing volume and its backups keep working.
+      - config:/data
+      # The start-up scripts. Read-only, so the agent cannot change them. They run as root at every start, but write
+      # the agent's own files (its home, /data/claude-home) as the agent user, so a symlink the agent places there
+      # does not send a root write to another file.
+      # the scripts keep their execute bit when bind-mounted from a Mac (tested with Colima and Docker Desktop)
+      - ./init:/custom-cont-init.d:ro
+      # A file with your PUBLIC key(s), one per line. Never a private key.
+      - ${AUTHORIZED_KEYS_FILE:-./authorized_keys}:/run/lifeos-container/authorized_keys:ro
+    ports:
+      # Loopback only. The dashboard port is not published on purpose.
+      - "127.0.0.1:${SSH_PORT:-2222}:22"
+
+volumes:
+  config:
