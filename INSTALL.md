@@ -35,6 +35,12 @@ cp .env.example .env
 Open `.env` and read it. Nothing in it is a secret, and nothing secret belongs in it. The defaults work as they are:
 user `agent`, ssh port `2222` on `127.0.0.1`, container `lifeos-agent`, and no optional features.
 
+The container is limited to 2048 processes and threads (`PIDS_LIMIT`), 4 GiB of memory (`MEM_LIMIT`) and 2 CPUs
+(`CPU_LIMIT`). Raise them in `.env` if you run many agent sessions at once, then run `docker compose up -d` to
+recreate the container. Docker refuses to start the container when `CPU_LIMIT` is higher than the number of CPUs of
+the machine (on a Mac: of the Colima VM); on a machine with one CPU, set `CPU_LIMIT=1`. Whether these defaults
+leave room for heavy use is **not tested**.
+
 Put your **public** key in a file called `authorized_keys` in the repository folder, one key per line. A copy of
 your `.pub` file is enough:
 
@@ -78,6 +84,11 @@ ssh -p 2222 agent@127.0.0.1
 The first time, ssh asks you to trust the container's host key. The host key lives on the volume, so it stays the
 same when the container is recreated.
 
+The ssh server allows three key attempts per connection. If your ssh agent offers several keys and the right one is
+not among the first three, the login fails with an error about too many authentication failures. Then name the key,
+for example `ssh -o IdentitiesOnly=yes -i ~/.ssh/id_ed25519 -p 2222 agent@127.0.0.1` with the name of your own key
+(**not tested**).
+
 ## 7. Log in to Claude Code
 
 Inside the container:
@@ -110,7 +121,9 @@ is installed, `lifeos` says so and points back to this guide.
 All features are off. `.env.example` lists them in `AGENT_FEATURES`: `mux`, `dashboard`, `statusline`, `git` and
 `sudo`. `mux`, `dashboard`, `statusline` and `git` were started and checked on Linux amd64 and on the Mac with
 Colima; `sudo` turned on is **not tested**. Turning on `sudo` weakens the container; the start log prints a warning
-when it is on. Read [docs/WHAT-IS-NOT-SAFE.md](docs/WHAT-IS-NOT-SAFE.md) first.
+when it is on. Read [docs/WHAT-IS-NOT-SAFE.md](docs/WHAT-IS-NOT-SAFE.md) first. `sudo` also needs
+`NO_NEW_PRIVILEGES=false` in `.env`: with the default `true`, no program can gain privileges through setuid, so sudo
+refuses to run and the start log says so (**not tested**).
 
 The dashboard listens on `127.0.0.1:31337` inside the container and is not published. The [Mac guide](docs/MAC.md#the-dashboard)
 shows the ssh tunnel to reach it; it works the same on Linux.
@@ -129,6 +142,15 @@ bash scripts/boot-test.sh --assert scripts-exit0 --assert sshd-listen --assert s
 `bash scripts/boot-test.sh --twice` starts the copy a second time and checks that the state is the same (tested on
 Linux amd64, Colima and Docker Desktop). `bash scripts/boot-test.sh --features all --stub-lifeos --assert
 no-symlink-follow` checks that the agent user cannot change a root-owned file through a symlink it places. Evidence stays in `.harness/evidence`.
+
+The checks for the hardening (capabilities, no-new-privileges, limits, the healthcheck, the sshd restrictions and
+what must be closed from outside) are **not tested** yet:
+
+```sh
+# not tested
+bash scripts/boot-test.sh --assert caps --assert no-new-privs --assert health
+bash scripts/boot-test.sh --features all --stub-lifeos --assert limits --assert sshd-restrict --assert net-closed
+```
 
 ## Back up and restore
 

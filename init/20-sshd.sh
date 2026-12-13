@@ -30,8 +30,19 @@ done
     'PasswordAuthentication no' \
     'KbdInteractiveAuthentication no' \
     'PubkeyAuthentication yes' \
+    'AuthenticationMethods publickey' \
+    'MaxAuthTries 3' \
     'AuthorizedKeysFile .ssh/authorized_keys' \
     'UsePAM yes'
+  # Forwarding: only the local tunnel to the dashboard (ssh -L ...:127.0.0.1:31337, docs/MAC.md). No remote
+  # forwards, no Unix-socket forwards, no agent or X11 forwarding, no tun device. sftp stays on below: OpenSSH's scp
+  # uses the sftp protocol by default.
+  printf '%s\n' 'AllowTcpForwarding local' \
+    'PermitOpen 127.0.0.1:31337' \
+    'AllowStreamLocalForwarding no' \
+    'AllowAgentForwarding no' \
+    'X11Forwarding no' \
+    'PermitTunnel no'
   printf 'AllowUsers %s\n' "$AGENT_USER"
   [ -x /usr/lib/ssh/sftp-server ] && printf '%s\n' 'Subsystem sftp /usr/lib/ssh/sftp-server'
 } >"$CFG"

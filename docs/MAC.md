@@ -151,7 +151,8 @@ file does not publish that port on purpose. Reach it through an ssh tunnel over 
 ssh -p 2222 -L 31337:127.0.0.1:31337 agent@127.0.0.1
 ```
 
-Then open `http://127.0.0.1:31337` on the Mac. Keep local port 31337 free for this. If LifeOS also runs on the Mac
+Then open `http://127.0.0.1:31337` on the Mac. The ssh server allows this one forward, to `127.0.0.1:31337` in the
+container, and refuses every other forward (**not tested**). Keep local port 31337 free for this. If LifeOS also runs on the Mac
 itself, its own dashboard may already use that port; pick another local port, such as `-L 31338:127.0.0.1:31337`,
 and open that one instead.
 

@@ -1,0 +1,9 @@
+{
+  "name": "lifeos-container-claude-code",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Pins the Claude Code install of lifeos-container. init/40-claude-code.sh installs it with npm ci from package-lock.json.",
+  "dependencies": {
+    "@anthropic-ai/claude-code": "2.1.346"
+  }
+}

@@ -1,7 +1,9 @@
 #!/bin/bash
-# 40-claude-code.sh - Claude Code at the pinned version, installed in a staging directory first.
-# The working binary is replaced only when the new one starts, so a failed install (no network, a restart in the
-# middle of npm) never leaves the container without a working `claude`.
+# 40-claude-code.sh - Claude Code at the pinned version, installed from a lock file in a staging directory first.
+# The packages come from init/claude-code/package-lock.json (npm ci checks every tarball against the integrity hash in
+# the lock), npm runs as the unprivileged user "nobody" with --ignore-scripts, and the finished tree is handed to root
+# and stays read-only for everyone else. The working binary is replaced only when the new one starts, so a failed
+# install (no network, a restart in the middle of npm) never leaves the container without a working `claude`.
 set -u
 # shellcheck source=/dev/null
 . /custom-cont-init.d/.lib.sh
@@ -11,37 +13,91 @@ case $ARCH in
   x86_64) CC_PLATFORM=linux-x64-musl ;;
   aarch64) CC_PLATFORM=linux-arm64-musl ;; # not verified: not run on arm64 Alpine here
 esac
-CC_DIR=/usr/local/lib/node_modules/@anthropic-ai/claude-code
+CC_SRC=/custom-cont-init.d/claude-code
+CC_ROOT=/usr/local/lib/claude-code
+CC_OLD_LAYOUT=/usr/local/lib/node_modules/@anthropic-ai/claude-code # where earlier versions of this script installed it
 CC_BIN_REL=node_modules/@anthropic-ai/claude-code-$CC_PLATFORM/claude
-CC_BIN=$CC_DIR/$CC_BIN_REL
+CC_BIN=$CC_ROOT/$CC_BIN_REL
 CC_STAGE=/usr/local/lib/cc-stage
+CC_NPM_USER=nobody
 CC_WANT=$(env_get CLAUDE_CODE_VERSION)
-CC_HAVE=$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$CC_DIR/package.json" 2>/dev/null | head -n1)
+CC_LOCK_VER=$(sed -n '/"node_modules\/@anthropic-ai\/claude-code": {/,/"version"/s/.*"version": "\([^"]*\)".*/\1/p' "$CC_SRC/package-lock.json" 2>/dev/null | head -n1)
+CC_TARGET=${CC_WANT:-$CC_LOCK_VER}
+CC_HAVE=$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$CC_ROOT/node_modules/@anthropic-ai/claude-code/package.json" 2>/dev/null | head -n1)
 
 cc_ok() { [ -x "$1" ] && timeout 30 "$1" --version >/dev/null 2>&1; }
 
-cc_install() {
-  local new
-  rm -rf "$CC_STAGE"
-  ensure_pkgs nodejs npm || return 1
-  npm install -g --prefix "$CC_STAGE" --no-fund --no-audit "@anthropic-ai/claude-code@${CC_WANT:-latest}" || return 1
-  new=$CC_STAGE/lib/node_modules/@anthropic-ai/claude-code
-  cc_ok "$new/$CC_BIN_REL" || return 1
-  rm -rf "$CC_DIR.old"
-  [ -d "$CC_DIR" ] && mv "$CC_DIR" "$CC_DIR.old"
-  mkdir -p "$(dirname "$CC_DIR")" && mv "$new" "$CC_DIR" && rm -rf "$CC_DIR.old" "$CC_STAGE"
+# cc_npm ARGS...: run npm in the staging directory as the unprivileged user, with its cache and home inside that directory.
+cc_npm() {
+  (cd "$CC_STAGE" && timeout 600 s6-setuidgid "$CC_NPM_USER" env HOME="$CC_STAGE" npm_config_cache="$CC_STAGE/.npm-cache" \
+    npm_config_update_notifier=false PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin npm "$@")
 }
 
-if ! cc_ok "$CC_BIN" || { [ -n "$CC_WANT" ] && [ "$CC_HAVE" != "$CC_WANT" ]; }; then
+# cc_install MODE VERSION: MODE lock installs exactly what package-lock.json says; MODE free installs VERSION from the
+# registry without the lock (only npm's own checks of the registry's hashes apply).
+cc_install() {
+  local mode=$1 ver=$2 owner
+  rm -rf "$CC_STAGE"
+  ensure_pkgs nodejs npm || return 1
+  id "$CC_NPM_USER" >/dev/null || return 1
+  mkdir -p "$CC_STAGE" || return 1
+  if [ "$mode" = lock ]; then
+    cp "$CC_SRC/package.json" "$CC_SRC/package-lock.json" "$CC_STAGE/" || return 1
+  else
+    printf '{"private":true}\n' >"$CC_STAGE/package.json" || return 1
+  fi
+  chown -hR "$CC_NPM_USER" "$CC_STAGE" || return 1
+  if [ "$mode" = lock ]; then
+    cc_npm ci --ignore-scripts --no-fund --no-audit || return 1
+  else
+    cc_npm install --ignore-scripts --save-exact --no-fund --no-audit "@anthropic-ai/claude-code@$ver" || return 1
+  fi
+  # the owner of what npm created is the user it ran as; root here would mean the privilege drop did not work
+  owner=$(stat -c %u "$CC_STAGE/node_modules") || return 1
+  if [ -z "$owner" ] || [ "$owner" = 0 ]; then
+    warn "npm ran as uid ${owner:-unknown}, not as an unprivileged user; not installing"
+    return 1
+  fi
+  rm -rf "$CC_STAGE/.npm-cache"
+  printf 'npm_uid=%s mode=%s version=%s\n' "$owner" "$mode" "$ver" >"$CC_STAGE/.lifeos-install" || return 1
+  # from here on only root can change the tree
+  chown -hR root:root "$CC_STAGE" || return 1
+  chmod -R go-w "$CC_STAGE" || return 1
+  # the new binary must start for an unprivileged user before it replaces anything
+  if [ ! -x "$CC_STAGE/$CC_BIN_REL" ] || ! timeout 30 s6-setuidgid "$CC_NPM_USER" "$CC_STAGE/$CC_BIN_REL" --version >/dev/null 2>&1; then
+    return 1
+  fi
+  rm -rf "$CC_ROOT.old"
+  [ -d "$CC_ROOT" ] && mv "$CC_ROOT" "$CC_ROOT.old"
+  if ! mv "$CC_STAGE" "$CC_ROOT"; then
+    [ -d "$CC_ROOT.old" ] && mv "$CC_ROOT.old" "$CC_ROOT"
+    return 1
+  fi
+  rm -rf "$CC_ROOT.old" "$CC_OLD_LAYOUT"
+}
+
+CC_MODE=lock
+if [ -z "$CC_LOCK_VER" ]; then
+  CC_MODE=free
+  warn "no readable lock file at $CC_SRC/package-lock.json: claude-code is installed without integrity pins"
+elif [ "$CC_TARGET" != "$CC_LOCK_VER" ]; then
+  CC_MODE=free
+  warn "CLAUDE_CODE_VERSION $CC_TARGET is not the version in the lock ($CC_LOCK_VER): it is installed without integrity pins (npm still runs unprivileged with --ignore-scripts). To pin it, regenerate init/claude-code/package-lock.json"
+fi
+[ -n "$CC_TARGET" ] || die "CLAUDE_CODE_VERSION is not set and there is no lock file to take a version from"
+
+if ! cc_ok "$CC_BIN" || [ "$CC_HAVE" != "$CC_TARGET" ]; then
   cc_ok "$CC_BIN" || log "claude-code ${CC_HAVE:-none} does not start (missing or cut off), installing"
-  if cc_install; then
-    log "claude-code ${CC_HAVE:-none} -> ${CC_WANT:-latest}"
+  if cc_install "$CC_MODE" "$CC_TARGET"; then
+    log "claude-code ${CC_HAVE:-none} -> $CC_TARGET ($CC_MODE install, npm as $CC_NPM_USER)"
   else
     rm -rf "$CC_STAGE"
     # the old directory is only moved away after the new one started, so a failed install leaves it in place
-    warn "install of claude-code@${CC_WANT:-latest} failed or does not start; the existing version (${CC_HAVE:-none}) stays"
+    warn "install of claude-code@$CC_TARGET failed or does not start; the existing version (${CC_HAVE:-none}) stays"
   fi
 fi
+# a copy from the earlier layout is still good when the first install of the new layout failed
+cc_ok "$CC_BIN" || { cc_ok "$CC_OLD_LAYOUT/$CC_BIN_REL" && CC_BIN=$CC_OLD_LAYOUT/$CC_BIN_REL; }
 cc_ok "$CC_BIN" || die "no working claude binary at $CC_BIN"
 ln -sf "$CC_BIN" /usr/local/bin/claude
 log "claude-code $("$CC_BIN" --version) ready ($CC_PLATFORM)"

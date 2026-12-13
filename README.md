@@ -61,11 +61,18 @@ settings; `…` marks lines left out. The last image line, `[ls.io-init] done.`,
   login, LifeOS and its data, the ssh host keys and a checked cache of bun and the optional multiplexer. Claude Code
   and the Alpine packages live in the container itself: a recreate downloads them again, so it needs the network,
   and ends in the same state.
-- **Key-only ssh on loopback.** The ssh port is published on `127.0.0.1` only. Password login is off.
+- **Key-only ssh on loopback.** The ssh port is published on `127.0.0.1` only. Password login and root login are
+  off, and the only forwarding sshd allows is the local tunnel to the dashboard (**not tested** yet).
+- **Fewer rights.** Every Linux capability is dropped except the eight that sshd and the start-up scripts need, each
+  named with its reason in `docker-compose.yml`, and no-new-privileges is on. Processes, memory and CPU are limited
+  (change the limits in `.env`), Docker rotates the container's log, and a healthcheck watches sshd (**not tested**
+  yet).
 - **Pinned versions.** The base image is pinned by tag and digest. Claude Code, bun and LifeOS have pinned
-  versions, and Claude Code's own auto-updater is off. bun is checked against its published checksum.
+  versions, and Claude Code's own auto-updater is off. bun is checked against its published checksum. Claude Code is
+  installed from a lock file (`init/claude-code/package-lock.json`, every package pinned by integrity hash) by npm
+  running as an unprivileged user without install scripts (**not tested** end to end yet).
 - **The right binaries for your CPU.** The scripts pick the amd64 or arm64 build of each binary.
-- **Nothing extra unless you ask.** No added Linux capabilities, no host networking, no sudo. A multiplexer, the
+- **Nothing extra unless you ask.** No host networking, no sudo. A multiplexer, the
   LifeOS dashboard, a statusline refresher and sudo are features that stay off until you name them.
 - **A boot test.** `scripts/boot-test.sh` starts a throwaway copy of the container and checks what the scripts did.
 
@@ -168,8 +175,9 @@ A container limits what the agent can do to the machine it runs on. It does not 
 what it can read inside the container.
 
 - **What it protects.** The agent works on the container's files, not on your own. If it breaks its system, a
-  recreate brings it back. The ssh port is not reachable from your network. No Linux capabilities are added, and
-  sudo is off.
+  recreate brings it back. The ssh port is not reachable from your network. The container keeps only the Linux
+  capabilities its start-up needs, no-new-privileges is on, and sudo is off (the capability and no-new-privileges
+  settings are **not tested** yet).
 - **What it does not protect.** Anthropic's dev-container guide warns that a container does not stop a malicious
   project from exfiltrating what is inside it, including the Claude Code credentials, when permission prompts are
   skipped. Do not mount host secrets such as `~/.ssh` or cloud credential files. Prefer tokens that are scoped to
