@@ -1,0 +1,37 @@
+# The LifeOS release that init/50-lifeos.sh installs, and the two digests it checks. Read by 50-lifeos.sh, never run
+# (the leading dot of the folder keeps the image's init runner away from it). One KEY=value per line, no quotes.
+#
+# LIFEOS_PIN_REPO              the GitHub repository LifeOS is published from (owner/name)
+# LIFEOS_PIN_VERSION           the release; LIFEOS_VERSION in .env must be empty or equal to this
+# LIFEOS_PIN_COMMIT            the commit that release's tag points at
+# LIFEOS_PIN_INSTALLER_SHA256  sha256 of LifeOS/install/install.sh at that commit, which 50-lifeos.sh downloads from
+#                              raw.githubusercontent.com at that commit (a file at a commit does not change)
+# LIFEOS_PIN_ARCHIVE_SHA256    sha256 of https://github.com/<repo>/archive/<commit>.tar.gz, handed to the installer
+#                              as LIFEOS_EXPECTED_SHA256, so the installer checks the release against this value and
+#                              not against a digest from its own host
+#
+# Recorded 2026-12-13 for 10.0.215.1:
+#   - the commit is what api.github.com reports for the tag v10.0.215.1, and what the project's digest record
+#     https://ourlifeos.ai/releases/v10.0.215.1.sha256 names;
+#   - the archive sha256 was computed over two downloads of the archive (github.com/.../archive/<commit>.tar.gz and
+#     codeload.github.com) and equals the sha256 in the project's digest record;
+#   - the installer sha256 is the same for LifeOS/install/install.sh inside that archive, for the file at the commit
+#     on raw.githubusercontent.com, and for https://ourlifeos.ai/install.sh as served that day.
+# GitHub does not promise that its generated archives stay byte-for-byte the same; if that changes, the installer
+# stops with a sha256 mismatch (it fails closed) until this file is updated.
+#
+# To move to another release, take every value from that release and check each one yourself:
+#   1. commit:    curl -fsSL --proto '=https' -H 'Accept: application/vnd.github.sha' \
+#                   https://api.github.com/repos/<repo>/commits/v<version>
+#                 and compare it with the second field of https://ourlifeos.ai/releases/v<version>.sha256
+#   2. archive:   curl -fsSL --proto '=https' -o lifeos.tar.gz https://github.com/<repo>/archive/<commit>.tar.gz
+#                 then sha256sum lifeos.tar.gz, and compare it with the first field of that digest record
+#   3. installer: curl -fsSL --proto '=https' https://raw.githubusercontent.com/<repo>/<commit>/LifeOS/install/install.sh
+#                 read it, then take its sha256sum
+#   4. put the four values below, and set LIFEOS_VERSION in docker-compose.yml and .env.example to the same version
+#      (scripts/check-scripts.sh lifeos-pin checks that they agree)
+LIFEOS_PIN_REPO=danielmiessler/LifeOS
+LIFEOS_PIN_VERSION=10.0.215.1
+LIFEOS_PIN_COMMIT=8eccb301b70ecc8b43a6f5c128a493f813717e89
+LIFEOS_PIN_INSTALLER_SHA256=29d18729bf4db50bbc979109e6426c017fa3937bf10a567cc09c55df20adc015
+LIFEOS_PIN_ARCHIVE_SHA256=837d3bfe25f526e1d37a53333eafec59815bd35a723895d3df494071806e4beb

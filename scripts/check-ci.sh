@@ -77,13 +77,38 @@ check_permissions() {
   echo "ok: every workflow runs with permissions: contents: read"
 }
 
+# static-checks: CI runs every static check of this repository (check-clean.sh stays out: it is not exported).
+check_static_checks() {
+  local c
+  for c in check-docs check-scripts check-compose check-ci check-security-docs; do
+    grep -Eq "^ *(run: )?bash scripts/$c\.sh all$" .github/workflows/ci.yml || fail "CI does not run scripts/$c.sh all"
+  done
+  echo "ok: CI runs every static check"
+}
+# dependabot: Dependabot watches the pinned image (docker) and the pinned actions (github-actions).
+check_dependabot() {
+  local f=.github/dependabot.yml eco
+  [ -f "$f" ] || fail "$f is missing"
+  for eco in docker github-actions; do
+    grep -Eq "package-ecosystem: \"?$eco\"?$" "$f" || fail "$f has no entry for $eco"
+  done
+  echo "ok: Dependabot watches docker and github-actions"
+}
+
 case "${1:-}" in
   boot-test) check_boot_test ;;
   arm64-job) check_arm64_job ;;
   sha-pins) check_sha_pins ;;
   permissions) check_permissions ;;
+  static-checks) check_static_checks ;;
+  dependabot) check_dependabot ;;
+  all)
+    rc=0
+    for c in boot-test arm64-job sha-pins permissions static-checks dependabot; do bash "$0" "$c" || rc=1; done
+    exit "$rc"
+    ;;
   *)
-    echo "usage: bash scripts/check-ci.sh <boot-test|arm64-job|sha-pins|permissions>" >&2
+    echo "usage: bash scripts/check-ci.sh <boot-test|arm64-job|sha-pins|permissions|static-checks|dependabot|all>" >&2
     exit 2
     ;;
 esac

@@ -13,7 +13,11 @@ The setup this came from gave the agent user passwordless sudo inside the contai
 is one step closer to the host, so "it is in a container" is a weaker boundary than it sounds.
 
 This repository ships with sudo off. Turning it on is a feature you name, and the start-up log prints a warning
-when you do. If you turn it on, you accept the weaker boundary.
+when you do. If you turn it on, you accept the weaker boundary. It also needs `NO_NEW_PRIVILEGES=false` in `.env`,
+which lets every setuid program in the container gain privileges again, not only sudo. On Linux amd64 (Docker Engine
+29.10.1) we measured both sides: with `NO_NEW_PRIVILEGES=false` sudo works, and with `true` sudo is refused and the
+start log says so. The same was measured on Apple Silicon with Colima; not tested under Docker Desktop. If you update from a version that had no-new-privileges off, sudo is refused
+until you set `NO_NEW_PRIVILEGES=false` in `.env`.
 
 ## A base image that can change under you
 
@@ -26,12 +30,32 @@ container.
 
 ## Downloads that are not checked
 
-Two downloads at start-up have no checksum of ours. Claude Code is installed from the npm registry as root, at a
-fixed version, and npm runs the package's install scripts. The LifeOS bootstrap script is fetched over https and run
-as the agent user; that script then checks the release it downloads against the project's published digest
-(measured with LifeOS 10.0.215.1). bun and the multiplexer are checked against a sha256 pinned in this repository.
-Whoever controls the npm package or the bootstrap host controls what runs in your container. Whether
-`LIFEOS_VERSION` makes the bootstrap install exactly that version when a newer one exists is not tested.
+Alpine packages are not pinned. Every install runs `apk add --no-cache` and takes the current version from the
+signed Alpine package index, so a recreate on another day can give other package versions; the signature protects
+against a changed package, not against a new one. The `dashboard` feature installs a compiler toolchain (`python3`,
+`make`, `g++`, `ripgrep`) into the container, which is more software for an agent to use.
+
+The LifeOS install is pinned by this repository (`init/.lifeos/pins`, read by `init/50-lifeos.sh`): the bootstrap
+script is fetched from `raw.githubusercontent.com` at one fixed commit and must match a pinned sha256 before it
+runs as the agent user, and the release archive (from `github.com`, which redirects to `codeload.github.com`) is
+handed to it with a pinned sha256 that it must match before it unpacks anything. A different script, a different
+archive, or a `LIFEOS_VERSION` other than the pinned one stops the install with a message. The pins were compared
+by the maintainer on 2026-12-13 with the digest record the LifeOS project publishes at `ourlifeos.ai`. What you
+still trust: GitHub and the LifeOS repository at that commit, and the maintainer of this repository who chose the
+pins. The pinned install was tested on Linux amd64 with LifeOS 10.0.215.1 (the boot test's `lifeos-placed`: both
+sha256 checks logged, the LifeOS skill placed). The download itself is not forced to https
+by the upstream script, so the sha256 is what holds the content, not the transport. GitHub does not promise that its
+generated archives stay byte-for-byte the same; if they change, the install fails closed until the pin is updated.
+bun and the multiplexer are checked against a sha256 pinned in this repository.
+Claude Code is installed with `npm ci` from `init/.claude-code/package-lock.json`, which pins the package and its
+platform packages by integrity hash. npm runs as the unprivileged user `nobody` with `--ignore-scripts` (the package's
+only install script just copies the platform binary over a placeholder, and the container runs the platform binary
+directly), and the finished tree belongs to root. The `cc-lock` check passed with `mode=lock` on Linux amd64, on
+GitHub's arm64 runner and on Apple Silicon with Colima, so the install from the lock works end to end. What stays
+open: a `CLAUDE_CODE_VERSION` other than the locked version is refused, and the existing copy stays, unless you set
+`CLAUDE_CODE_ALLOW_UNLOCKED=yes` in `.env`; with it, the version is installed without the lock (still unprivileged,
+still without scripts, but only npm's own registry checks apply). Checks of a downloaded or installed binary run as
+an unprivileged user, not as root.
 
 ## The Claude Code sandbox is off and the default mode is bypass
 
@@ -71,4 +95,115 @@ and Claude Code behaved the same. Then we removed both and recreated the contain
 
 The lesson is not about those two capabilities. A setting that was needed once stays in the file after the reason is
 gone, and nobody can say why it is there. Start with no added capabilities, write the reason next to anything you
-add, and when you cannot find the reason, test without it. This repository starts with none.
+add, and when you cannot find the reason, test without it. This repository now drops every capability and adds
+back eight that sshd and the start-up scripts use, each with its reason next to it in `docker-compose.yml`. The
+`caps` check confirms that list and `no-new-privs` confirms the setting; both passed on Linux amd64, on GitHub's
+arm64 runner and on Apple Silicon with Colima.
+
+## On a Mac, the container reaches the Mac's loopback services
+
+Measured by a tester on Apple Silicon with Colima 0.10.3 (`vz`) and Docker 29.5.2: `host.docker.internal` and
+`host.lima.internal` resolve in the container to `192.168.5.2`, and the container reached a local REST API and a
+local model server that listened only on the Mac's `127.0.0.1` (HTTP 200), and services on all interfaces too. This
+repository does not close it. Lima has an option for it (`networkOpts.hostLoopback: false`, since Lima v2.3, `vz`
+only, not with `user-v2`), but Colima 0.10.3 adds a `user-v2` network, and whether the option works under Colima is
+**not tested**. Docker Desktop is **not measured**. Everything and how to try the option:
+[the Mac guide](MAC.md#the-container-can-reach-services-on-your-mac).
+
+## State on the volume survives a recreate
+
+A recreate gives you a fresh container layer, but the volume is kept. The agent can write to `~/.claude` (hooks,
+skills, settings, LifeOS itself), `~/.claude.json` and `~/.config/LIFEOS`, and those three paths are links into the
+volume. So a hook the agent adds, or one a prompt injection talked it into adding, **is still there after
+`docker compose up -d --force-recreate`** and runs in the next session. "Recreate it" is not a cleanup for this.
+You are rid of such a change only by restoring a backup made before it (which also takes back everything newer in
+your LifeOS data) or by starting on a new volume (which removes your login and your LifeOS data too). Look at the
+hooks in `~/.claude/settings.json` now and then, and back up when the state is good. We did not test an
+automatic check for changed hooks.
+
+## A writable host mount is a path to the host
+
+The compose file in this repository mounts nothing writable from your machine: `./init` and the key file are
+mounted read-only. If you add a mount of your own folder or repository **without** `:ro`, the agent can write to it,
+and what it writes there is used later by programs on your machine, outside the container: git hooks in `.git/hooks`,
+a `core.fsmonitor` setting in `.git/config`, an `.envrc` that direnv loads, scripts in `package.json`, a `Makefile`,
+editor and IDE tasks. All of these run with your rights when you next use the repository. Mount read-only
+(`:ro`), or give the agent a separate working copy (a clone in a folder of its own) and review what it changes
+before it goes anywhere near your own checkout. The list above is from how these tools work; we did not run an
+attack through a mount here (**not tested**).
+
+## The backup holds secrets
+
+The backup file (see [the Mac guide](MAC.md#back-up-and-restore)) holds the whole volume: the Claude login, your
+LifeOS data and the container's private ssh host keys. It is **not encrypted**; mode 600 only keeps other users of
+your machine out. Do not put it in a folder that is synced to a cloud service (for example iCloud Drive) or copied
+by a backup tool such as Time Machine unless you accept that copy, or encrypt it first. Encrypting it is **not
+tested**.
+
+## Loopback publishing depends on the Docker Engine
+
+The ssh port is published as `127.0.0.1:2222`. Measured: it could not be reached from the LAN on an Intel Mac, under
+Colima and under Docker Desktop; not measured from another machine on Linux. On Linux, Docker Engine 28.2.0 to
+28.3.2 had a bug (CVE-2025-54388, [GHSA-x4rx-4gw3-53p4](https://github.com/moby/moby/security/advisories/GHSA-x4rx-4gw3-53p4),
+fixed in 28.3.3): after a firewalld reload (`firewall-cmd --reload`, `systemctl reload firewalld`), a machine with
+a route to the Docker bridge network could reach ports that were published only on a loopback address. Use Docker
+Engine 28.3.3 or newer. The advisory says Rootless Mode and Docker Desktop are not affected. Whether this
+repository's container was exposed in that way was not tested. The image's own sshd (port 2222, not published) is
+limited to `127.0.0.1` by `init/20-sshd.sh`, so another container on the same network cannot connect to it. Measured on Linux amd64 with the boot
+test's `sibling-closed`: a throwaway container on the same network reached port 22 but not 2222. The ssh server you use is the one on
+port 22.
+
+## Outgoing traffic is not filtered
+
+Compose puts the container on a network of its own, `<project>_default`, a bridge network created for the project
+([Docker, Networking in Compose](https://docs.docker.com/compose/how-tos/networking/)), not on Docker's default
+`bridge` network. That network is not internal, so the container can reach anything the host can. That is how Claude Code
+reaches Anthropic and how the start-up scripts download what they need (the list is in the README, under "What goes
+over the network"). It is also the way out for anything the agent can read, including the Claude login on the
+volume. Closing it is possible, but this repository does not do it, and the one pitfall below catches people who
+try.
+
+**What we measured.** On Linux amd64 with Docker Engine 29.10.1, with the host's DNS resolver on the LAN and not on
+a loopback address:
+
+- A container attached only to a network created with `internal: true`: DNS lookups are refused (SERVFAIL), plain
+  HTTP to the outside is closed, and HTTPS is closed, both by name and straight to an IP address.
+- A port published on `127.0.0.1` does not work for a container that is only on an `internal` network. This
+  container is reached by ssh through a published port, so it cannot simply be moved onto such a network (how to
+  keep ssh working then is **not tested**).
+- A container on an ordinary bridge with `dns: 192.0.2.1` set: DNS lookups hang until they time out. We measured
+  names only; we did not test connections to an IP address on that network, so do not take this for a firewall.
+- A proxy pattern: a proxy container on both the `internal` network and an ordinary network, and the application
+  container only on `internal` with `HTTPS_PROXY=http://<proxy>:<port>` set. HTTPS to `api.anthropic.com` answered
+  through the proxy, and nothing got out without it.
+
+**The pitfall: DNS.** Docker's built-in resolver forwards a container's outside DNS questions to the host's
+resolver. By default it does that from the container's own network namespace, so a firewall on the container's
+network sees them. When the host's resolver listens on a loopback address (systemd-resolved on `127.0.0.53`, or
+dnsmasq), Docker forwards from the host's namespace instead, and a firewall on the bridge does not see those
+questions: a name server you control can then be used to carry data out. That is the content of the Moby advisory
+[GHSA-mq39-4gv4-mvpx](https://github.com/moby/moby/security/advisories/GHSA-mq39-4gv4-mvpx), whose own advice is
+to give such containers a custom upstream with `--dns`. Since Docker Engine 26.0 a container that is only on an
+`internal` network no longer gets its DNS questions forwarded outside (CVE-2024-29018, in the
+[26.0 release notes](https://docs.docker.com/engine/release-notes/26.0/)); that is the case we measured. The
+loopback-resolver case itself, with a firewall on a normal bridge, we did not measure.
+
+**The pattern.** Put the container on an `internal` network, and let one proxy, which you control and which has
+the way out, carry the traffic you allow. Claude Code honours `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` (and does
+not support SOCKS proxies), per [its network configuration page](https://code.claude.com/docs/en/network-config).
+That page names these hosts as required: `api.anthropic.com`, `claude.ai`, `platform.claude.com` and `claude.com`
+(more, such as `registry.npmjs.org` for npm installs of Claude Code, are listed there by feature; read the page
+yourself before you write an allow list, it changes).
+
+**What this repository needs on top of that is not measured.** At start-up the scripts fetch Claude Code from
+`registry.npmjs.org`, Alpine packages from the Alpine mirrors, bun and (with `mux`) the multiplexer from GitHub
+releases, and with `LIFEOS_ACCEPT_RESPONSIBILITY=yes` the LifeOS installer from `raw.githubusercontent.com` and its release from
+`github.com` (redirected to `codeload.github.com`); `ourlifeos.ai` is not needed by our scripts, but LifeOS may use it
+later (see the README).
+Whether each of those downloads honours a proxy variable, which hosts they use in the end, and what LifeOS itself
+reaches afterwards, is **not tested**. Anything you let through is yours to decide, and it is also what the agent
+can use to send data out. We give no compose file for this setup: it has not been run with LifeOS in the container
+(**not tested**).
+
+**On a Mac, none of this is measured.** Docker runs in a virtual machine there (Colima or Docker Desktop), so the
+network and the resolver the container sees are the VM's. The results above hold for Linux only.

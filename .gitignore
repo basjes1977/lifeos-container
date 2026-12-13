@@ -3,3 +3,7 @@
 authorized_keys
 lifeos-config-backup.tgz
 *.tgz
+.env.*
+!.env.example
+*.key
+*.pem

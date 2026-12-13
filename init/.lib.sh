@@ -13,7 +13,8 @@ LC_KNOWN_FEATURES="mux dashboard statusline git sudo"
 
 log()  { printf '%s %s\n' "$LC_TAG" "$*"; }
 warn() { printf '%s WARNING: %s\n' "$LC_TAG" "$*" >&2; }
-die()  { printf '%s ERROR: %s\n' "$LC_TAG" "$*" >&2; exit 1; }
+err()  { printf '%s ERROR: %s\n' "$LC_TAG" "$*" >&2; }
+die()  { err "$@"; exit 1; }
 
 # env_get NAME: the value from the environment, else from the s6 container environment.
 env_get() {
@@ -44,6 +45,25 @@ AGENT_HOME=/home/$AGENT_USER
 run_as_agent() {
   s6-setuidgid "$AGENT_USER" env HOME="$AGENT_HOME" USER="$AGENT_USER" LOGNAME="$AGENT_USER" \
     PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin "$@"
+}
+
+# Written by 10-user.sh only when it finished (user, profile and login keys in place), and read by 20-sshd.sh, which
+# starts sshd on port 22 only when it holds the id of the current container start. Any other way out of 10-user.sh,
+# or a marker left from an earlier start, keeps the login on port 22 closed.
+# shellcheck disable=SC2034 # read by 10-user.sh and 20-sshd.sh, which source this file; shellcheck does not follow
+LC_LOGIN_OK=$LC_RUN_DIR/lifeos-container.login-ok
+# lc_start_id: when pid 1 started (clock ticks since boot, field 22 of /proc/1/stat); new at every container start
+lc_start_id() {
+  sed 's/^.*) //' /proc/1/stat | cut -d' ' -f20
+}
+
+# The unprivileged user that runs a freshly downloaded or installed binary to check that it starts. Root never runs
+# such a binary itself: a check as root would hand root to whatever the download contains.
+LC_CHECK_USER=nobody
+# as_check_user COMMAND [ARGS...]: run one command as $LC_CHECK_USER. A shell function cannot follow timeout, so put
+# timeout after it: as_check_user timeout 30 BINARY --version
+as_check_user() {
+  s6-setuidgid "$LC_CHECK_USER" "$@"
 }
 
 # feature_on NAME: true when NAME is in the comma-separated AGENT_FEATURES list.
@@ -102,7 +122,8 @@ ensure_pkgs() {
 
 # install_cached_binary NAME VERSION URL SHA256 KIND
 # Downloads one release binary (KIND raw, or zip holding a file called NAME), checks the download against SHA256,
-# checks that it starts, keeps it on the volume in $LC_BIN_CACHE (root only, mode 700) and copies it to /usr/local/bin.
+# checks that it starts (as $LC_CHECK_USER, never as root), keeps it on the volume in $LC_BIN_CACHE (root only,
+# mode 700) and copies it to /usr/local/bin.
 # A cached copy is reused only when its version and its own checksum match. A failed download never replaces a
 # working copy. Returns 1 on failure, with the reason printed.
 install_cached_binary() {
@@ -121,7 +142,7 @@ install_cached_binary() {
   fi
   tmp=$(mktemp -d /tmp/lifeos-container.XXXXXX) || return 1
   log "downloading $name $version"
-  if ! curl -fsSL --retry 3 --connect-timeout 15 --max-time 300 -o "$tmp/download" "$url"; then
+  if ! curl -fsSL --proto '=https' --retry 3 --connect-timeout 15 --max-time 300 -o "$tmp/download" "$url"; then
     warn "download of $name from $url failed"
     rm -rf "$tmp"
     return 1
@@ -142,7 +163,9 @@ install_cached_binary() {
       ;;
     *) staged=$tmp/download ;;
   esac
-  if [ -z "$staged" ] || ! chmod 755 "$staged" || ! timeout 30 "$staged" --version >/dev/null 2>&1; then
+  # the staging folder is root's and mode 700 (mktemp); the check user needs to reach the file, never to write it
+  if [ -z "$staged" ] || ! chmod 755 "$staged" || ! chmod -R go+rX,go-w "$tmp" \
+    || ! as_check_user timeout 30 "$staged" --version >/dev/null 2>&1; then
     warn "the downloaded $name does not start on this machine ($(uname -m))"
     rm -rf "$tmp"
     return 1

@@ -74,8 +74,14 @@ check_weak() {
 case "${1:-}" in
   security-lists) check_security_lists ;;
   weak) shift; check_weak "${1:-}" ;;
+  all)
+    rc=0
+    bash "$0" security-lists || rc=1
+    for w in sudo image sandbox keys; do bash "$0" weak "$w" || rc=1; done
+    exit "$rc"
+    ;;
   *)
-    echo "usage: bash scripts/check-security-docs.sh <security-lists|weak <sudo|image|sandbox|keys>>" >&2
+    echo "usage: bash scripts/check-security-docs.sh <security-lists|weak <sudo|image|sandbox|keys>|all>" >&2
     exit 2
     ;;
 esac

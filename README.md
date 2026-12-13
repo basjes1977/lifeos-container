@@ -60,13 +60,29 @@ settings; `…` marks lines left out. The last image line, `[ls.io-init] done.`,
 - **One container, one volume.** Everything that must survive lives on the named volume at `/data`: the Claude
   login, LifeOS and its data, the ssh host keys and a checked cache of bun and the optional multiplexer. Claude Code
   and the Alpine packages live in the container itself: a recreate downloads them again, so it needs the network,
-  and ends in the same state.
-- **Key-only ssh on loopback.** The ssh port is published on `127.0.0.1` only. Password login is off.
-- **Pinned versions.** The base image is pinned by tag and digest. Claude Code, bun and LifeOS have pinned
-  versions, and Claude Code's own auto-updater is off. bun is checked against its published checksum.
+  and ends in the same state. What the agent changed on the volume (hooks, skills and settings under `~/.claude`,
+  `~/.claude.json`, `~/.config/LIFEOS`) comes back after a recreate too, see
+  [What is not safe](docs/WHAT-IS-NOT-SAFE.md#state-on-the-volume-survives-a-recreate).
+- **Key-only ssh on loopback.** The ssh port is published on `127.0.0.1` only. Password login and root login are
+  off, and the only forwarding sshd allows is the local tunnel to the dashboard. The `sshd-restrict` check passed on
+  Linux amd64, on GitHub's arm64 runner and on Apple Silicon with Colima.
+- **Fewer rights.** Every Linux capability is dropped except the eight that sshd and the start-up scripts need, each
+  named with its reason in `docker-compose.yml`, and no-new-privileges is on. Processes, memory and CPU are limited
+  (change the limits in `.env`), Docker rotates the container's log, and a healthcheck watches sshd. The checks
+  `caps`, `no-new-privs`, `limits` and `health` passed on the same three hosts. `CPU_LIMIT=2` is refused on a machine
+  with one CPU, see [INSTALL.md](INSTALL.md#3-settings-and-your-public-key).
+- **Pinned versions, with one exception.** The base image is pinned by tag and digest. Claude Code, bun and LifeOS
+  have pinned versions, and Claude Code's own auto-updater is off. bun is checked against its published checksum.
+  Claude Code is installed from a lock file (`init/.claude-code/package-lock.json`, every package pinned by
+  integrity hash) by `npm ci` as an unprivileged user without install scripts; the `cc-lock` check passed with
+  `mode=lock` on the same three hosts. **The Alpine packages are not pinned:** each install fetches the current
+  version from Alpine's signed package index, and the `dashboard` feature installs a compiler toolchain
+  (`python3`, `make`, `g++`).
 - **The right binaries for your CPU.** The scripts pick the amd64 or arm64 build of each binary.
-- **Nothing extra unless you ask.** No added Linux capabilities, no host networking, no sudo. A multiplexer, the
-  LifeOS dashboard, a statusline refresher and sudo are features that stay off until you name them.
+- **Nothing extra unless you ask.** No host networking, no sudo. A multiplexer, the
+  LifeOS dashboard, a statusline refresher and sudo are features that stay off until you name them. If you ran
+  with sudo on before no-new-privileges became the default, sudo is refused after the update until you set
+  `NO_NEW_PRIVILEGES=false` in `.env` (see [INSTALL.md](INSTALL.md#9-optional-features)).
 - **A boot test.** `scripts/boot-test.sh` starts a throwaway copy of the container and checks what the scripts did.
 
 ## Quick start
@@ -81,6 +97,10 @@ docker logs lifeos-agent                   # wait for: [ls.io-init] done.
 ssh -p 2222 agent@127.0.0.1
 claude auth login
 ```
+
+After a restart, `docker logs` also shows the older starts, so an old `[ls.io-init] done.` can fool you. Then read
+only the new part: `docker logs --since=2m lifeos-agent` (`--since` takes a timestamp or a duration such as `2m`,
+see [docker container logs](https://docs.docker.com/reference/cli/docker/container/logs/)).
 
 Before the first `docker compose up -d`, read the LifeOS install terms and decide on
 `LIFEOS_ACCEPT_RESPONSIBILITY` in `.env`. [INSTALL.md](INSTALL.md) has every step, and says for each one whether
@@ -118,11 +138,11 @@ Tested with LifeOS **10.0.215.1**, Claude Code **2.1.346** and bun **1.4.5**, on
 
 | Host | Runtime | Status |
 |---|---|---|
-| Linux amd64 | Docker Engine 29.10.1 with Compose v5.8.1 | tested: boot test with a second start and a recreate, optional features, symlink test, back-up and restore |
-| Linux arm64 | Docker Engine on the GitHub `ubuntu-24.04-arm` runner | tested in CI: start-up scripts exit 0, `lifeos` on the PATH, sshd listens, symlink test |
+| Linux amd64 | Docker Engine 29.10.1 with Compose v5.8.1 | tested: boot test with a second start and a recreate, optional features, symlink test, back-up and restore, the hardening asserts, `sudo` on and off |
+| Linux arm64 | Docker Engine on the GitHub `ubuntu-24.04-arm` runner | tested in CI: start-up scripts exit 0, `lifeos` on the PATH, sshd listens, symlink test, the hardening asserts |
 | macOS Intel (macOS 26, 16 GiB) | Colima v0.10.3 (`vz`, `virtiofs`) with Lima v2.3.1 | tested: boot test with a second start, symlink test, back-up and restore |
 | macOS Intel (macOS 26, 16 GiB) | Docker Desktop (engine 29.9.3) | tested: boot test with a second start, symlink test |
-| macOS Apple Silicon | Colima | not tested |
+| macOS Apple Silicon (macOS 27) | Colima v0.10.3 (`vz`, `virtiofs`), native arm64 | tested by a tester: boot test (nine asserts), second start, symlink test, ssh, restart, `colima stop` and `colima start`, back-up and restore; on commit 82b0c85 also the hardening asserts and every optional feature except `sudo` |
 
 What "tested" covers on the Intel Mac:
 
@@ -137,15 +157,26 @@ What "tested" covers on the Intel Mac:
   answers; back-up and restore bring back the login and the LifeOS data (measured before the volume moved to
   `/data`; the current commands were run again and brought back the agent's files and the ssh host key).
 - On Linux amd64: the same boot test, plus `lifeos` on the PATH, a second start, a recreate, and back-up and restore.
-- On all three: the symlink test, which plants links as the agent user and checks that no root-owned file changes.
+- On Apple Silicon with Colima (the tester): the boot test with the nine default asserts, a second start
+  (`--twice`) and the symlink test (`no-symlink-follow`); ssh in; a container restart; `colima stop` and
+  `colima start`; back-up and restore.
+- On all of these: the symlink test, which plants links as the agent user and checks that no root-owned file changes.
 
 The optional features `mux`, `dashboard`, `statusline` and `git` were started and checked on Linux amd64 and on
 the Mac with Colima.
 
 The CI workflow runs the same boot test on GitHub's amd64 and arm64 runners on every push.
 
-Not tested yet: `sudo` turned on, `colima delete`, a restart of the Mac, Apple Silicon, LifeOS on Linux and under
-Docker Desktop, and back-up and restore under Docker Desktop.
+The hardening asserts (`caps`, `no-new-privs`, `limits`, `health`, `cc-lock`, `sshd-restrict`, `net-closed`) passed
+on Linux amd64, on GitHub's arm64 runner and on Apple Silicon with Colima 0.10.3 (commit 82b0c85). `sudo` turned on
+was tested on Linux amd64 only (Docker Engine 29.10.1): with `NO_NEW_PRIVILEGES=false` sudo works, with `true` it is
+refused and the start log warns.
+
+On Apple Silicon the tester saw `lifeos` answer "LifeOS is not installed" while the start log said "LifeOS placed".
+That `lifeos` works there after `/LifeOS setup` was not tested (**not tested**); on the Intel Mac it did.
+
+Not tested yet: `sudo` turned on under Docker Desktop, `colima delete`, a restart of the Mac, LifeOS on Linux and
+under Docker Desktop, back-up and restore under Docker Desktop, and Docker Desktop on Apple Silicon.
 
 ## What goes over the network
 
@@ -155,10 +186,17 @@ This repository runs no telemetry of its own. What leaves the container:
   come from the cache on the volume when their version and checksum match): the base image from `ghcr.io`, Alpine packages
   from the Alpine mirrors, Claude Code from the npm registry, bun from its GitHub releases, and with the `mux`
   feature the multiplexer from its GitHub releases.
-- **With `LIFEOS_ACCEPT_RESPONSIBILITY=yes`**, the LifeOS installer from `ourlifeos.ai` and the LifeOS release it
-  downloads.
+- **With `LIFEOS_ACCEPT_RESPONSIBILITY=yes`**, the LifeOS installer from `raw.githubusercontent.com` and the LifeOS release from
+  `github.com` (redirected to `codeload.github.com`), both pinned by sha256 in this repository.
+- **What LifeOS itself contacts**, per the LifeOS installer's consent text (10.0.215.1; we read the text and did
+  not watch the traffic, so what a running install opens is **not tested**): `github.com`, `api.github.com`,
+  `registry.npmjs.org`, `ourlifeos.ai`, `bun.sh` (only if bun is missing), `platform.claude.com` (model sync),
+  `api.anthropic.com` and `chatgpt.com` (plan usage; the latter for a Codex login), `api.tidesandcurrents.noaa.gov`
+  (tides), `ipinfo.io` (your IP address, for the weather), `open-meteo.com` (the weather) and `cloudflare-dns.com`
+  (deploy checks you turn on). Services you add (voice, mail, calendar) name their own hosts.
 - **Once you use it**, Claude Code talks to Anthropic, and LifeOS and the agent reach whatever they are asked to.
-  The container's outbound access is not filtered.
+  The container's outbound access is not filtered. [docs/WHAT-IS-NOT-SAFE.md](docs/WHAT-IS-NOT-SAFE.md#outgoing-traffic-is-not-filtered)
+  says what we measured about closing it, and what we did not.
 
 Inbound, only the ssh port is published, on `127.0.0.1`.
 
@@ -168,13 +206,20 @@ A container limits what the agent can do to the machine it runs on. It does not 
 what it can read inside the container.
 
 - **What it protects.** The agent works on the container's files, not on your own. If it breaks its system, a
-  recreate brings it back. The ssh port is not reachable from your network. No Linux capabilities are added, and
-  sudo is off.
+  recreate brings back the container's own files (packages, Claude Code), but not what the agent changed on the
+  volume (hooks, skills, settings, LifeOS data): that stays until you restore a backup or start a new volume. The
+  ssh port is published on `127.0.0.1` only: not reachable from the LAN on an Intel Mac under Colima and Docker
+  Desktop (measured); not measured on Linux, where Docker Engine 28.2.0 to 28.3.2 had a bug that opened it (see
+  [SECURITY.md](SECURITY.md)). The container keeps only the Linux capabilities its start-up needs, no-new-privileges is on, and sudo is off (the `caps` and `no-new-privs` checks
+  passed on Linux amd64, on arm64 in CI and on Apple Silicon with Colima).
 - **What it does not protect.** Anthropic's dev-container guide warns that a container does not stop a malicious
   project from exfiltrating what is inside it, including the Claude Code credentials, when permission prompts are
   skipped. Do not mount host secrets such as `~/.ssh` or cloud credential files. Prefer tokens that are scoped to
   one repository or expire soon. Content the agent reads can carry instructions, and outbound traffic is not
-  filtered.
+  filtered (closing it is possible; see the [outgoing traffic section](docs/WHAT-IS-NOT-SAFE.md#outgoing-traffic-is-not-filtered)).
+  On a Mac the agent can also reach services that listen only on the Mac's `127.0.0.1`
+  ([measured](docs/MAC.md#the-container-can-reach-services-on-your-mac)). A backup file holds the Claude login and the
+  ssh host keys, unencrypted. A [writable host mount](docs/WHAT-IS-NOT-SAFE.md#a-writable-host-mount-is-a-path-to-the-host) is a path to your machine.
 
 [SECURITY.md](SECURITY.md) lists what counts as a vulnerability and how to report it privately.
 [docs/WHAT-IS-NOT-SAFE.md](docs/WHAT-IS-NOT-SAFE.md) names the weak points of the setup this repository came from.

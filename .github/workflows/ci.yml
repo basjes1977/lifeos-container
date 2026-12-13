@@ -18,6 +18,13 @@ jobs:
         run: git ls-files -z '*.sh' | xargs -0 shellcheck
       - name: Validate the compose file
         run: docker compose config -q
+      - name: Static checks of the docs, scripts, compose file, CI and security docs
+        run: |
+          bash scripts/check-docs.sh all
+          bash scripts/check-scripts.sh all
+          bash scripts/check-compose.sh all
+          bash scripts/check-ci.sh all
+          bash scripts/check-security-docs.sh all
 
   secrets:
     name: Secret scan
@@ -58,5 +65,11 @@ jobs:
         run: bash scripts/boot-test.sh --features none --assert lifeos
       - name: sshd listens
         run: bash scripts/boot-test.sh --assert sshd-listen
+      - name: Capabilities, no-new-privileges, health and the locked Claude Code install
+        run: bash scripts/boot-test.sh --assert caps --assert no-new-privs --assert health --assert cc-lock
+      - name: The default limits are set, and every start-up script exits 0 with all features under them
+        run: bash scripts/boot-test.sh --features all --stub-lifeos --assert limits
+      - name: sshd allows only the dashboard tunnel, and what must be closed is closed
+        run: bash scripts/boot-test.sh --features dashboard --stub-lifeos --assert sshd-restrict --assert net-closed
       - name: The agent user cannot change a root-owned file through a symlink
         run: bash scripts/boot-test.sh --features all --stub-lifeos --assert no-symlink-follow

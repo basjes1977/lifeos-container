@@ -56,7 +56,7 @@ head_part() {
 check_colima_start() {
   need "$MAC"
   local line mem
-  line=$(grep -E '^colima start ' "$MAC" | head -n 1) || fail "$MAC has no line starting with 'colima start '"
+  line=$(grep -E -m 1 '^colima start ' "$MAC") || fail "$MAC has no line starting with 'colima start '"
   case $line in *--vm-type\ *) ;; *) fail "the colima start line has no --vm-type" ;; esac
   case $line in *--mount-type\ *) ;; *) fail "the colima start line has no --mount-type" ;; esac
   mem=$(printf '%s\n' "$line" | sed -n 's/.*--memory \([0-9][0-9]*\).*/\1/p')
@@ -159,7 +159,7 @@ check_compat_table() {
   body=$(section "$README" "Compatibility")
   [ -n "$body" ] || fail "README has no section '## Compatibility'"
   grep -qF "$LIFEOS_VERSION_TESTED" <<<"$body" || fail "the Compatibility section does not name LifeOS $LIFEOS_VERSION_TESTED"
-  for row in '^\| Linux amd64 \|' '^\| macOS Intel.*\| Colima' '^\| macOS Intel.*\| Docker Desktop' '^\| macOS Apple Silicon \|'; do
+  for row in '^\| Linux amd64 \|' '^\| macOS Intel.*\| Colima' '^\| macOS Intel.*\| Docker Desktop' '^\| macOS Apple Silicon'; do
     grep -qE '(not )?tested' < <(grep -E -- "$row" <<<"$body") || fail "no row with a tested status matching /$row/"
   done
   echo "ok: the Compatibility table names LifeOS $LIFEOS_VERSION_TESTED and every host row has a status"
