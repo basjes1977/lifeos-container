@@ -7,7 +7,7 @@
 #   bash scripts/boot-test.sh [--user NAME] [--features LIST|none|all] [--twice] [--recreate]
 #                             [--break-cc-install] [--kill-sshd] [--stub-lifeos] [--assert NAME]...
 #
-# --features all    = mux,dashboard,statusline,git (sudo stays off unless you list it)
+# --features all    = mux,dashboard,statusline,git,commonbook (sudo stays off unless you list it)
 # --twice           = restart the same container once (a second start), then compare the state
 # --recreate        = recreate the container on the same volume
 # --stub-lifeos     = put stand-in files where Pulse and the statusline refresher would be, so the start, guard and
@@ -21,6 +21,10 @@
 #                     the container four times) cc-unlocked-refused sibling-closed (starts a throwaway container on the
 #                     same network) login-caps listeners second-start-same-state (with --twice; reported by it)
 #                     lifeos-placed (needs LIFEOS_ACCEPT_RESPONSIBILITY=yes and network)
+#                     imap-addon (docs/ADD-ONS.md: needs LIFEOS_ACCEPT_RESPONSIBILITY=yes and network; starts a
+#                     throwaway GreenMail on the test network) commonbook-addon (needs --features commonbook and
+#                     network; builds and starts a throwaway Commonbook on the test network, indexes public GitHub
+#                     repositories without a token unless LCT_GITHUB_TOKEN is set)
 # NO_NEW_PRIVILEGES from the environment (true when unset) is passed to the container; with --features sudo,
 # sudo-default expects sudo to work only when it is false.
 set -u
@@ -45,13 +49,13 @@ while [ $# -gt 0 ]; do
     --kill-sshd) KILL_SSHD=1; shift ;;
     --stub-lifeos) STUB=1; shift ;;
     --assert) ASSERTS+=("$2"); shift 2 ;;
-    -h | --help) sed -n '2,25p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,29p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
 case $FEATURES in
   none) FEATURES= ;;
-  all) FEATURES=mux,dashboard,statusline,git ;;
+  all) FEATURES=mux,dashboard,statusline,git,commonbook ;;
 esac
 [ "${#ASSERTS[@]}" -gt 0 ] || ASSERTS=(scripts-exit0)
 
@@ -65,7 +69,8 @@ EVIDENCE=$ROOT/.harness/evidence/$RUN_ID
 # file bind-mounted from /tmp or /var/folders arrives in the container as an empty directory (seen on a Mac).
 mkdir -p "$ROOT/.harness/work"
 WORK=$(mktemp -d "$ROOT/.harness/work/run.XXXXXX")
-mkdir -p "$EVIDENCE"
+# Logs can hold a token (LCT_GITHUB_TOKEN reaches Commonbook's sync container), so only this user reads them.
+mkdir -p "$EVIDENCE" && chmod 700 "$ROOT/.harness/evidence" "$EVIDENCE" || exit 2
 ssh-keygen -q -t ed25519 -N '' -C boot-test -f "$WORK/key" || exit 2
 cp "$WORK/key.pub" "$WORK/authorized_keys"
 
@@ -86,9 +91,25 @@ esac
 PORT=0
 
 compose() { docker compose -p "$PROJECT" "$@"; }
+# What the add-on asserts start next to the container, on its network; removed before the network goes.
+EXTRA_CONTAINERS=()
+CB_PROJECT=
+CB_FILES=()
+CB_IMAGE=
+cb_compose() { docker compose -p "$CB_PROJECT" "${CB_FILES[@]}" "$@"; }
 # shellcheck disable=SC2317,SC2329 # teardown runs through the EXIT trap, which shellcheck does not follow
 # (SC2317 is the code shellcheck 0.9 uses for this, SC2329 the code from 0.11 on)
 teardown() {
+  local c
+  for c in ${EXTRA_CONTAINERS[@]+"${EXTRA_CONTAINERS[@]}"}; do
+    docker logs "$c" >"$EVIDENCE/$c.log" 2>&1
+    docker rm -f -v "$c" >/dev/null 2>&1
+  done
+  if [ -n "$CB_PROJECT" ]; then
+    cb_compose logs --no-color >"$EVIDENCE/commonbook.log" 2>&1
+    cb_compose down -v --remove-orphans >/dev/null 2>&1
+    docker image rm "$CB_IMAGE" >/dev/null 2>&1
+  fi
   compose logs --no-color >"$EVIDENCE/container.log" 2>&1
   compose down -v >/dev/null 2>&1
   rm -rf "$WORK"
@@ -143,7 +164,7 @@ EOF
 }
 rerun_features() {
   local s
-  for s in 60-sudo.sh 61-git.sh 62-mux.sh 63-dashboard.sh 64-statusline.sh; do
+  for s in 60-sudo.sh 61-git.sh 62-mux.sh 63-dashboard.sh 64-statusline.sh 65-commonbook.sh; do
     in_ct bash "/custom-cont-init.d/$s" >>"$EVIDENCE/rerun.log" 2>&1
   done
 }
@@ -657,6 +678,291 @@ assert_listeners() {
   [ -z "$out" ] && pass "$name" || bad "$name" "listening outside loopback: $out"
 }
 
+# rand_hex N: N random bytes as lower-case hex
+rand_hex() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
+# ct_network: the name of the Docker network the container is on (the project's default network)
+# shellcheck disable=SC2016 # a Go template for docker inspect, not a shell expansion
+ct_network() { ct_inspect '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{"\n"}}{{end}}' | head -n 1; }
+# remote_script ARGS...: the bash script on stdin runs as the agent user in the container, with ARGS as $1, $2, ...
+# The arguments are quoted for the remote shell; they carry no secrets (those go on stdin, in separate calls).
+remote_script() { as_agent "bash -s -- $(printf '%q ' "$@")"; }
+# last_failed TEXT: the reason from the last "FAILED step: reason" line a remote script printed
+last_failed() { grep '^FAILED ' <<<"$1" | tail -n 1; }
+
+# imap-addon (ISC-126): the lifeos-imap steps of docs/ADD-ONS.md, in the container, against a throwaway GreenMail on
+# the test network. GreenMail gets a certificate for the name "greenmail" made by keytool from its own image, and
+# imap.ts trusts it through SSL_CERT_FILE (Bun's extra CA file), so TLS stays on and verified as imap.ts demands.
+# Legs, each with its own FAILED reason: LifeOS Core present (InstallAll stands in for /LifeOS setup when it is not),
+# GreenMail up, a test message delivered over its plain SMTP port (no login), clone at the pinned commit,
+# bun install --frozen-lockfile, bun test imap.test.ts, the account file (mode 600 in a 700 folder), profile refused
+# while no password is set, the password through Secrets.ts on stdin, then profile and list, which must show the
+# test message; then a recreate on the same volume, after which profile and list must work again unchanged.
+# Inside the agent's container the password travels on stdin only. GreenMail is different: its run_greenmail.sh
+# (2.1.18) does `exec java $JAVA_OPTS $GREENMAIL_OPTS ... -jar`, so the test password and the keystore password from
+# the env file end up on the java command line, readable with ps on the host. Its docs name no other way to set
+# users or the keystore password, so both are throwaway values made for this run and gone with it.
+IMAP_REPO=${LCT_IMAP_REPO:-https://github.com/basjes1977/lifeos-imap.git}
+IMAP_COMMIT=${LCT_IMAP_COMMIT:-6f961f7a97c44802614e4cfb98469ea4ba2d7062}
+# 2.1.18, the stable release named on GreenMail's project page; digest of the multi-arch index on Docker Hub (2026-12-13)
+GM_IMAGE=${LCT_GREENMAIL_IMAGE:-greenmail/standalone:2.1.18@sha256:11ba29c211422f2fcceeec22b963fa7cec888a6737a754bfefaf45ea5098a73a}
+GM_ALIAS=greenmail
+GM_USER=test@example.org
+core_ready() { as_agent 'cd ~/.claude/LIFEOS/TOOLS && test -f gmail.ts && test -f lib/SendGate.ts && test -f Secrets.ts' 2>/dev/null; }
+# start_greenmail NETWORK PASSWORD: prints the reason and returns 1 when it does not come up. It runs in a
+# subshell ($(...)), so the caller registers the container name in EXTRA_CONTAINERS for the teardown first.
+GM_NAME=
+start_greenmail() {
+  local net=$1 pw=$2 dir=$WORK/greenmail ks name=$GM_NAME
+  # The keystore holds the private key: 600 in a 700 folder, and GreenMail runs as this user (as keytool does) to read it.
+  mkdir -p "$dir" && chmod 700 "$dir" || { echo "could not create $dir"; return 1; }
+  docker pull -q "$GM_IMAGE" >>"$EVIDENCE/greenmail-setup.log" 2>&1 || { echo "could not pull $GM_IMAGE"; return 1; }
+  ks=$(rand_hex 16)
+  # the keystore password reaches keytool through its environment (-storepass:env), not through its arguments
+  KS_PW=$ks docker run --rm --user "$(id -u):$(id -g)" -e KS_PW -v "$dir:/out" --entrypoint keytool "$GM_IMAGE" \
+    -genkeypair -alias greenmail -keyalg RSA -keysize 2048 -validity 7 -dname "CN=$GM_ALIAS" -ext "SAN=dns:$GM_ALIAS" \
+    -storetype PKCS12 -keystore /out/greenmail.p12 -storepass:env KS_PW -keypass:env KS_PW \
+    >>"$EVIDENCE/greenmail-setup.log" 2>&1 || { echo "keytool in $GM_IMAGE could not make the test certificate"; return 1; }
+  KS_PW=$ks docker run --rm --user "$(id -u):$(id -g)" -e KS_PW -v "$dir:/out" --entrypoint keytool "$GM_IMAGE" \
+    -exportcert -rfc -alias greenmail -keystore /out/greenmail.p12 -storepass:env KS_PW -file /out/greenmail.pem \
+    >>"$EVIDENCE/greenmail-setup.log" 2>&1 || { echo "keytool could not export the test certificate"; return 1; }
+  chmod 600 "$dir/greenmail.p12" && chmod 644 "$dir/greenmail.pem" || { echo "could not set the modes of the test keystore"; return 1; }
+  # Without -Dgreenmail.auth.disabled (the image's default), so only the configured password logs in.
+  # The env file stays outside the folder GreenMail mounts, and only this user can read it.
+  (umask 077 && printf 'GREENMAIL_OPTS=%s\n' "-Dgreenmail.setup.test.all -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.tls.keystore.file=/keys/greenmail.p12 -Dgreenmail.tls.keystore.password=$ks -Dgreenmail.users=test:$pw@example.org -Dgreenmail.users.login=email" >"$WORK/greenmail.env") \
+    || { echo "could not write the GreenMail env file"; return 1; }
+  docker run -d --name "$name" --user "$(id -u):$(id -g)" --network "$net" --network-alias "$GM_ALIAS" --env-file "$WORK/greenmail.env" \
+    -v "$dir:/keys:ro" "$GM_IMAGE" >>"$EVIDENCE/greenmail-setup.log" 2>&1 || { echo "GreenMail did not start"; return 1; }
+  for _ in $(seq 1 60); do
+    in_ct nc -z -w 3 "$GM_ALIAS" 3993 2>/dev/null && in_ct nc -z -w 3 "$GM_ALIAS" 3025 2>/dev/null && return 0
+    sleep 3
+  done
+  echo "GreenMail's IMAPS (3993) and SMTP (3025) ports did not answer from the container within 180 s"
+  return 1
+}
+assert_imap_addon() {
+  local name=imap-addon net pw subject out rc note=''
+  [ "$LIFEOS_ACCEPT_RESPONSIBILITY" = yes ] || { bad "$name" "run with LIFEOS_ACCEPT_RESPONSIBILITY=yes: imap.ts lives inside LifeOS"; return; }
+  in_ct test -f "/home/$USER_NAME/.claude/skills/LifeOS/SKILL.md" || { bad "$name" "the LifeOS skill is not placed"; return; }
+  if ! core_ready; then
+    # The guide's prerequisite is /LifeOS setup, which needs a Claude login. Its mechanical half is InstallAll
+    # (the LifeOS skill's Tools/InstallAll.ts), so the test runs that. In a container without systemd its last step,
+    # the core services, may fail; what counts here is that Core's TOOLS are placed.
+    as_agent 'timeout 1200 bun ~/.claude/skills/LifeOS/Tools/InstallAll.ts --yes --json --config-root ~/.claude' \
+      >"$EVIDENCE/imap-installall.log" 2>&1
+    rc=$?
+    core_ready || { bad "$name" "LifeOS Core (LIFEOS/TOOLS/gmail.ts, lib/SendGate.ts, Secrets.ts) is missing, also after InstallAll (exit $rc, see $EVIDENCE/imap-installall.log)"; return; }
+    note=", Core placed by InstallAll with exit $rc"
+  fi
+  net=$(ct_network)
+  [ -n "$net" ] || { bad "$name" "could not read the network of $PROJECT"; return; }
+  pw=$(rand_hex 12)
+  GM_NAME=$PROJECT-greenmail
+  EXTRA_CONTAINERS+=("$GM_NAME")
+  out=$(start_greenmail "$net" "$pw") || { bad "$name" "greenmail: $out"; return; }
+  as_agent 'umask 077 && mkdir -p ~/lct-imap && cat >~/lct-imap/greenmail-ca.pem' <"$WORK/greenmail/greenmail.pem" \
+    || { bad "$name" "could not copy the test CA into the container"; return; }
+  subject="lct-imap-$RUN_ID"
+  printf 'From: lct-sender@example.org\r\nTo: %s\r\nSubject: %s\r\n\r\nboot test message\r\n' "$GM_USER" "$subject" \
+    | as_agent "curl -sS --max-time 30 --url smtp://$GM_ALIAS:3025 --mail-from lct-sender@example.org --mail-rcpt $GM_USER -T -" \
+    >"$EVIDENCE/imap-smtp.log" 2>&1 || { bad "$name" "deliver: the test message was not accepted by GreenMail's SMTP port (see $EVIDENCE/imap-smtp.log)"; return; }
+
+  # The guide's steps up to the account file; profile must refuse while no password source has a value.
+  cat >"$WORK/imap-install.sh" <<'EOF'
+set -u
+fail() { echo "FAILED $1: $2"; exit 1; }
+cd ~/.claude/LIFEOS/TOOLS || fail clone "no ~/.claude/LIFEOS/TOOLS"
+rm -rf Imap
+timeout 300 git clone --quiet "$1" Imap || fail clone "git clone $1 failed"
+git -C Imap -c advice.detachedHead=false checkout --quiet --detach "$2" || fail clone "commit $2 not found"
+cd Imap || fail clone "no Imap folder"
+timeout 600 bun install --frozen-lockfile || fail install "bun install --frozen-lockfile failed"
+timeout 600 bun test imap.test.ts || fail test "bun test imap.test.ts failed"
+dir=$(bun -e 'import { credentialDir } from "./imap.ts"; console.log(credentialDir())') && [ -n "$dir" ] \
+  || fail account "imap.ts did not name its credential folder"
+echo "credential folder: $dir"
+mkdir -p -m 700 "$dir" && chmod 700 "$dir" || fail account "could not create $dir"
+(umask 077 && cat >"$dir/main.json" <<JSON
+{
+  "user": "$4",
+  "imap": { "host": "$3", "port": 3993, "secure": true },
+  "smtp": { "host": "$3", "port": 3465, "secure": true },
+  "from": "$4",
+  "copyTo": "$4",
+  "password": { "env": "IMAP_PASSWORD" }
+}
+JSON
+) && chmod 600 "$dir/main.json" || fail account "could not write $dir/main.json"
+# Not any failure: the refusal must be the one imap.ts gives when the password source is empty.
+if np=$(SSL_CERT_FILE=$HOME/lct-imap/greenmail-ca.pem timeout 60 bun imap.ts profile 2>&1); then
+  fail no-password "imap.ts profile worked before any password was set"
+fi
+printf '%s\n' "$np"
+grep -qF 'password env IMAP_PASSWORD is not set' <<<"$np" \
+  || fail no-password "imap.ts profile failed without a password, but not with \"password env IMAP_PASSWORD is not set\""
+echo "OK until the password"
+EOF
+  out=$(remote_script "$IMAP_REPO" "$IMAP_COMMIT" "$GM_ALIAS" "$GM_USER" <"$WORK/imap-install.sh" 2>&1)
+  rc=$?
+  printf '%s\n' "$out" >"$EVIDENCE/imap-install.log"
+  [ "$rc" -eq 0 ] || { bad "$name" "$(last_failed "$out") (see $EVIDENCE/imap-install.log)"; return; }
+
+  # The password, on stdin to Secrets.ts, as the guide says; then Secrets.ts must report it present.
+  printf '%s\n' "$pw" | as_agent 'cd ~/.claude && timeout 60 bun LIFEOS/TOOLS/Secrets.ts set IMAP_PASSWORD' \
+    >"$EVIDENCE/imap-secret.log" 2>&1 || { bad "$name" "password: Secrets.ts set IMAP_PASSWORD failed (see $EVIDENCE/imap-secret.log)"; return; }
+  out=$(as_agent 'cd ~/.claude && timeout 60 bun LIFEOS/TOOLS/Secrets.ts has IMAP_PASSWORD' 2>&1)
+  printf '%s\n' "$out" >>"$EVIDENCE/imap-secret.log"
+  grep -q 'IMAP_PASSWORD yes' <<<"$out" || { bad "$name" "password: Secrets.ts has IMAP_PASSWORD says: $out"; return; }
+
+  cat >"$WORK/imap-read.sh" <<'EOF'
+set -u
+fail() { echo "FAILED $1: $2"; exit 1; }
+cd ~/.claude/LIFEOS/TOOLS/Imap || fail profile "no Imap folder"
+export SSL_CERT_FILE=$HOME/lct-imap/greenmail-ca.pem
+timeout 60 bun imap.ts profile || fail profile "imap.ts profile failed"
+list=$(timeout 60 bun imap.ts list "" 5) || fail list "imap.ts list failed"
+printf '%s\n' "$list"
+grep -qF "$1" <<<"$list" || fail list "the list does not show the test message \"$1\""
+EOF
+  out=$(remote_script "$subject" <"$WORK/imap-read.sh" 2>&1)
+  rc=$?
+  printf '%s\n' "$out" >"$EVIDENCE/imap-read.log"
+  [ "$rc" -eq 0 ] || { bad "$name" "$(last_failed "$out") (see $EVIDENCE/imap-read.log)"; return; }
+
+  # The guide says the tool, its account file and the password survive a recreate: recreate on the same volume and
+  # read again with nothing set up anew. Only the test CA is copied again, because ~/lct-imap is test scaffolding
+  # outside the volume. GreenMail keeps its mail in memory and stays up on the same network.
+  start_up --force-recreate || { bad "$name" "recreate: docker compose up --force-recreate failed (see $EVIDENCE/up-*.log)"; return; }
+  wait_ready || { bad "$name" "recreate: no ssh login after the recreate"; return; }
+  as_agent 'umask 077 && mkdir -p ~/lct-imap && cat >~/lct-imap/greenmail-ca.pem' <"$WORK/greenmail/greenmail.pem" \
+    || { bad "$name" "recreate: could not copy the test CA into the container again"; return; }
+  out=$(remote_script "$subject" <"$WORK/imap-read.sh" 2>&1)
+  rc=$?
+  printf '%s\n' "$out" >"$EVIDENCE/imap-read-recreate.log"
+  [ "$rc" -eq 0 ] || { bad "$name" "recreate: $(last_failed "$out") (see $EVIDENCE/imap-read-recreate.log)"; return; }
+  pass "$name (lifeos-imap ${IMAP_COMMIT:0:7}: tests passed, profile and list read the test mailbox, also after a recreate$note)"
+}
+
+# commonbook-addon (ISC-127): a throwaway Commonbook built from its own compose.yaml at a pinned commit, with an
+# override that keeps it on the test network (no network of its own), publishes no port and gives the image a
+# name of its own. It indexes public repositories of one GitHub user (without a token unless LCT_GITHUB_TOKEN is
+# set; GitHub allows 60 unauthenticated API requests an hour per address). In the container, with the commonbook
+# feature and without sudo: the client installer with --url and --token-file, then find_existing over MCP with curl,
+# which must name the expected repository. The token reaches the container on stdin and Commonbook through the
+# environment of docker compose; no command line carries it.
+CB_REPO=${LCT_COMMONBOOK_REPO:-https://github.com/getcommonbook/commonbook.git}
+CB_REF=${LCT_COMMONBOOK_REF:-defbe7d3d25bd05f2797ba48b2dbf51760b0bd45}
+CB_GH_USER=${LCT_CB_GITHUB_USER:-basjes1977}
+CB_INCLUDE=${LCT_CB_INCLUDE:-lifeos-imap,lifeos-container}
+CB_QUERY=${LCT_CB_QUERY:-read mail over IMAP}
+CB_EXPECT=${LCT_CB_EXPECT:-lifeos-imap}
+CB_URL=http://mcp:8080/mcp
+assert_commonbook_addon() {
+  local name=commonbook-addon net dir inc='' g token cycle out rc
+  printf ',%s,' "$FEATURES" | grep -q ',commonbook,' || { bad "$name" "run with --features commonbook"; return; }
+  out=$(as_agent 'command -v jq && command -v python3' 2>&1) || { bad "$name" "packages: jq or python3 is missing for the agent: $out"; return; }
+  as_agent 'sudo -n true' >/dev/null 2>&1 && { bad "$name" "sudo works for the agent, so 'without sudo' is not shown (run without the sudo feature)"; return; }
+  command -v git >/dev/null || { bad "$name" "git is needed on this machine to fetch Commonbook"; return; }
+  net=$(ct_network)
+  [ -n "$net" ] || { bad "$name" "could not read the network of $PROJECT"; return; }
+
+  if [ -n "${LCT_COMMONBOOK_DIR:-}" ]; then
+    dir=$LCT_COMMONBOOK_DIR
+  else
+    dir=$WORK/commonbook
+    { git clone --quiet "$CB_REPO" "$dir" && git -C "$dir" -c advice.detachedHead=false checkout --quiet --detach "$CB_REF"; } \
+      >"$EVIDENCE/commonbook-clone.log" 2>&1 || { bad "$name" "could not fetch Commonbook $CB_REF (see $EVIDENCE/commonbook-clone.log)"; return; }
+  fi
+  [ -f "$dir/compose.yaml" ] || { bad "$name" "no compose.yaml in $dir"; return; }
+  [ -n "$CB_INCLUDE" ] || { bad "$name" "LCT_CB_INCLUDE is empty"; return; }
+  IFS=',' read -r -a g <<<"$CB_INCLUDE"
+  for out in "${g[@]}"; do inc="$inc${inc:+, }\"$out\""; done
+  printf 'sources:\n  - type: github\n    user: %s\n    include: [%s]\n' "$CB_GH_USER" "$inc" >"$WORK/commonbook-repos.yaml"
+  CB_IMAGE=lct-commonbook:$RUN_ID
+  # This differs from the guide: here all of Commonbook (postgres, sync and mcp) joins the agent's network, so
+  # during the test the agent could reach Postgres and sync too. The guide puts only mcp on that network. A network
+  # of Commonbook's own beside it was left out because not every Docker host has an address pool free for one.
+  cat >"$WORK/commonbook-override.yaml" <<EOF
+services:
+  sync:
+    image: $CB_IMAGE
+    volumes:
+      - $WORK/commonbook-repos.yaml:/app/repos.yaml:ro
+  mcp:
+    image: $CB_IMAGE
+    ports: !reset []
+networks:
+  default:
+    name: $net
+    external: true
+EOF
+  token=$(rand_hex 32)
+  # Read by compose.yaml from the environment; set here so a .env in that folder cannot change them.
+  export POSTGRES_PASSWORD COMMONBOOK_MCP_TOKEN GITHUB_TOKEN GITEA_TOKEN COMMONBOOK_SYNC_INTERVAL COMMONBOOK_MCP_TOKENS
+  POSTGRES_PASSWORD=$(rand_hex 24)
+  COMMONBOOK_MCP_TOKEN=$token
+  GITHUB_TOKEN=${LCT_GITHUB_TOKEN:-}
+  GITEA_TOKEN=
+  COMMONBOOK_SYNC_INTERVAL=3600
+  COMMONBOOK_MCP_TOKENS=
+  CB_FILES=(-f "$dir/compose.yaml" -f "$WORK/commonbook-override.yaml")
+  CB_PROJECT=$PROJECT-cb
+  cb_compose up -d --build >"$EVIDENCE/commonbook-up.log" 2>&1 \
+    || { bad "$name" "docker compose up --build of Commonbook failed (see $EVIDENCE/commonbook-up.log)"; return; }
+
+  cycle=
+  for _ in $(seq 1 300); do
+    cycle=$(cb_compose logs --no-color --no-log-prefix sync 2>/dev/null | grep '"event": "cycle"' | head -n 1)
+    [ -n "$cycle" ] && break
+    sleep 3
+  done
+  printf '%s\n' "$cycle" >"$EVIDENCE/commonbook-cycle.txt"
+  [ -n "$cycle" ] || { bad "$name" "no finished sync cycle within 900 s (see $EVIDENCE/commonbook.log after the teardown)"; return; }
+  grep -q '"ok": true' <<<"$cycle" || { bad "$name" "the first sync cycle failed: $cycle"; return; }
+  for _ in $(seq 1 60); do
+    [ "$(as_agent "curl -fsS --max-time 5 ${CB_URL%/mcp}/healthz" 2>/dev/null)" = ok ] && break
+    sleep 3
+  done
+  [ "$(as_agent "curl -fsS --max-time 5 ${CB_URL%/mcp}/healthz" 2>/dev/null)" = ok ] \
+    || { bad "$name" "${CB_URL%/mcp}/healthz did not answer ok from the container"; return; }
+
+  printf '%s\n' "$token" | as_agent 'umask 077 && cat >~/.claude/commonbook.token && chmod 600 ~/.claude/commonbook.token' \
+    || { bad "$name" "could not place the token file in the container"; return; }
+  cat >"$WORK/commonbook-client.sh" <<'EOF'
+set -u
+fail() { echo "FAILED $1: $2"; exit 1; }
+tf=$HOME/.claude/commonbook.token
+rm -rf ~/commonbook
+timeout 300 git clone --quiet "$1" ~/commonbook || fail clone "git clone $1 failed"
+git -C ~/commonbook -c advice.detachedHead=false checkout --quiet --detach "$2" || fail clone "commit $2 not found"
+timeout 120 ~/commonbook/integrations/claude-code/install.sh --url "$3" --token-file "$tf" --allow-insecure-http \
+  || fail install "install.sh failed"
+timeout 60 claude mcp get commonbook || fail install "claude mcp get commonbook does not show the server"
+timeout 60 claude mcp list || echo "claude mcp list exited non-zero (recorded only)"
+# The MCP conversation from the Commonbook reference page; the header file holds the token, the command lines do not.
+hdr=$(mktemp) && chmod 600 "$hdr" || fail mcp "no header file"
+printf 'Authorization: Bearer %s\n' "$(tr -d '[:space:]' <"$tf")" >"$hdr"
+acc='Accept: application/json, text/event-stream'
+sid=$(curl -si --max-time 60 "$3" -H @"$hdr" -H 'Content-Type: application/json' -H "$acc" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"curl","version":"0"}}}' \
+  | tr -d '\r' | awk 'tolower($1) == "mcp-session-id:" {print $2}')
+[ -n "$sid" ] || { rm -f "$hdr"; fail mcp "initialize gave no Mcp-Session-Id"; }
+curl -s -o /dev/null --max-time 60 "$3" -H @"$hdr" -H 'Content-Type: application/json' -H "$acc" \
+  -H "Mcp-Session-Id: $sid" -d '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+body=$(jq -n -c --arg q "$4" '{jsonrpc: "2.0", id: 2, method: "tools/call", params: {name: "find_existing", arguments: {intent: $q, k: 5}}}')
+answer=$(curl -s --max-time 180 "$3" -H @"$hdr" -H 'Content-Type: application/json' -H "$acc" -H "Mcp-Session-Id: $sid" \
+  -d "$body" | sed -n 's/^data: //p' | jq -r '.result.content[0].text')
+rm -f "$hdr"
+printf '%s\n' "$answer"
+[ -n "$answer" ] && [ "$answer" != null ] || fail find_existing "no answer text"
+grep -qF "$5" <<<"$answer" || fail find_existing "the answer to \"$4\" does not name $5"
+EOF
+  out=$(remote_script "$CB_REPO" "$CB_REF" "$CB_URL" "$CB_QUERY" "$CB_EXPECT" <"$WORK/commonbook-client.sh" 2>&1)
+  rc=$?
+  printf '%s\n' "$out" >"$EVIDENCE/commonbook-client.log"
+  [ "$rc" -eq 0 ] || { bad "$name" "$(last_failed "$out") (see $EVIDENCE/commonbook-client.log)"; return; }
+  pass "$name (find_existing \"$CB_QUERY\" named $CB_EXPECT; Commonbook ${CB_REF:0:7}, client without sudo)"
+}
+
 assert_one() {
   local name=$1 want_arch out
   want_arch=$(in_ct uname -m)
@@ -782,6 +1088,8 @@ assert_one() {
     login-caps) assert_login_caps ;;
     listeners) assert_listeners ;;
     lifeos-placed) assert_lifeos_placed ;;
+    imap-addon) assert_imap_addon ;;
+    commonbook-addon) assert_commonbook_addon ;;
     # measured and reported by the --twice step above; here only a reminder when --twice is missing
     second-start-same-state) [ "$TWICE" -eq 1 ] || bad "$name" "needs --twice" ;;
     *) bad "$name" "unknown assertion" ;;

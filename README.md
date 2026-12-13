@@ -79,8 +79,8 @@ settings; `…` marks lines left out. The last image line, `[ls.io-init] done.`,
   version from Alpine's signed package index, and the `dashboard` feature installs a compiler toolchain
   (`python3`, `make`, `g++`).
 - **The right binaries for your CPU.** The scripts pick the amd64 or arm64 build of each binary.
-- **Nothing extra unless you ask.** No host networking, no sudo. A multiplexer, the
-  LifeOS dashboard, a statusline refresher and sudo are features that stay off until you name them. If you ran
+- **Nothing extra unless you ask.** No host networking, no sudo. A multiplexer, the LifeOS dashboard, a statusline
+  refresher, the packages of the Commonbook client and sudo are features that stay off until you name them. If you ran
   with sudo on before no-new-privileges became the default, sudo is refused after the update until you set
   `NO_NEW_PRIVILEGES=false` in `.env` (see [INSTALL.md](INSTALL.md#9-optional-features)).
 - **A boot test.** `scripts/boot-test.sh` starts a throwaway copy of the container and checks what the scripts did.
@@ -98,12 +98,9 @@ ssh -p 2222 agent@127.0.0.1
 claude auth login
 ```
 
-After a restart, `docker logs` also shows the older starts, so an old `[ls.io-init] done.` can fool you. Then read
-only the new part: `docker logs --since=2m lifeos-agent` (`--since` takes a timestamp or a duration such as `2m`,
-see [docker container logs](https://docs.docker.com/reference/cli/docker/container/logs/)).
-
-Before the first `docker compose up -d`, read the LifeOS install terms and decide on
-`LIFEOS_ACCEPT_RESPONSIBILITY` in `.env`. [INSTALL.md](INSTALL.md) has every step, and says for each one whether
+After a restart, an old `[ls.io-init] done.` is still in the log; read only the new part with
+`docker logs --since=2m lifeos-agent`. Before the first `docker compose up -d`, read the LifeOS install terms and decide
+on `LIFEOS_ACCEPT_RESPONSIBILITY` in `.env`. [INSTALL.md](INSTALL.md) has every step, and says for each one whether
 it was tested.
 
 ## How it fits together
@@ -157,13 +154,10 @@ What "tested" covers on the Intel Mac:
   answers; back-up and restore bring back the login and the LifeOS data (measured before the volume moved to
   `/data`; the current commands were run again and brought back the agent's files and the ssh host key).
 - On Linux amd64: the same boot test, plus `lifeos` on the PATH, a second start, a recreate, and back-up and restore.
-- On Apple Silicon with Colima (the tester): the boot test with the nine default asserts, a second start
-  (`--twice`) and the symlink test (`no-symlink-follow`); ssh in; a container restart; `colima stop` and
-  `colima start`; back-up and restore.
 - On all of these: the symlink test, which plants links as the agent user and checks that no root-owned file changes.
 
 The optional features `mux`, `dashboard`, `statusline` and `git` were started and checked on Linux amd64 and on
-the Mac with Colima.
+the Mac with Colima. The `commonbook` feature was checked on Linux amd64 only.
 
 The CI workflow runs the same boot test on GitHub's amd64 and arm64 runners on every push.
 
@@ -230,6 +224,11 @@ what it can read inside the container.
 name, key, port and volume, and checks the result. It removes the copy afterwards and keeps its evidence in
 `.harness/evidence`. It does not touch a container you already run. The `scripts/check-*.sh` scripts check the
 compose file, the start-up scripts, CI and the docs without starting anything.
+
+## Related projects
+
+- [lifeos-imap](https://github.com/basjes1977/lifeos-imap): mail over IMAP and SMTP, installed in the container's LifeOS ([guide](docs/ADD-ONS.md#lifeos-imap), measured on Linux amd64).
+- [Commonbook](https://github.com/getcommonbook/commonbook): shows an agent what your repositories already hold; the container is its client ([guide](docs/ADD-ONS.md#commonbook), measured on Linux amd64).
 
 ## Credits
 

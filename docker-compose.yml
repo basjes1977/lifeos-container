@@ -13,7 +13,7 @@ services:
       TZ: ${TZ:-Etc/UTC}
       AGENT_USER: ${AGENT_USER:-agent}
       AGENT_UID: ${AGENT_UID:-1000}
-      # Comma-separated. Empty means no optional feature. Known: mux, dashboard, statusline, git, sudo.
+      # Comma-separated. Empty means no optional feature. Known: mux, dashboard, statusline, git, sudo, commonbook.
       AGENT_FEATURES: ${AGENT_FEATURES:-}
       GIT_SAFE_DIRECTORIES: ${GIT_SAFE_DIRECTORIES:-}
       CLAUDE_CODE_VERSION: ${CLAUDE_CODE_VERSION:-2.1.346}

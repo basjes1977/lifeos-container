@@ -146,9 +146,10 @@ starts `~/.claude/LIFEOS/TOOLS/lifeos.ts`. The Apple Silicon tester ran `lifeos`
 
 ## 9. Optional features
 
-All features are off. `.env.example` lists them in `AGENT_FEATURES`: `mux`, `dashboard`, `statusline`, `git` and
-`sudo`. `mux`, `dashboard`, `statusline` and `git` were started and checked on Linux amd64 and on the Mac with
-Colima. `sudo` turned on was tested on Linux amd64 and on Apple Silicon with Colima: it works with
+All features are off. `.env.example` lists them in `AGENT_FEATURES`: `mux`, `dashboard`, `statusline`, `git`,
+`sudo` and `commonbook`. `mux`, `dashboard`, `statusline` and `git` were started and checked on Linux amd64 and on
+the Mac with Colima. `commonbook` installs `jq` and `python3`, which the Commonbook client needs, so the agent needs
+no sudo for it; it was measured on Linux amd64 (boot test `commonbook-addon`, 2026-12-13), see [docs/ADD-ONS.md](docs/ADD-ONS.md#the-client-packages-the-commonbook-feature). `sudo` turned on was tested on Linux amd64 and on Apple Silicon with Colima: it works with
 `NO_NEW_PRIVILEGES=false` and is refused with `true`. Turning on `sudo` weakens the container; the
 start log prints a warning when it is on. Read [docs/WHAT-IS-NOT-SAFE.md](docs/WHAT-IS-NOT-SAFE.md) first. `sudo`
 also needs `NO_NEW_PRIVILEGES=false` in `.env`: with the default `true`, no program can gain privileges through
@@ -160,6 +161,9 @@ until `NO_NEW_PRIVILEGES=false` is in your `.env`. Add it and run `docker compos
 
 The dashboard listens on `127.0.0.1:31337` inside the container and is not published. The [Mac guide](docs/MAC.md#the-dashboard)
 shows the ssh tunnel to reach it; it works the same on Linux.
+
+After the first run, two add-ons fit this container: mail over IMAP with lifeos-imap, and Commonbook as a client.
+[docs/ADD-ONS.md](docs/ADD-ONS.md) has the steps for both, measured on Linux amd64 by the boot test (not on a Mac).
 
 ## 10. Check your setup
 

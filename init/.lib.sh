@@ -9,7 +9,7 @@ LC_RUN_DIR="${LC_RUN_DIR:-/run}"
 # The named volume. Its top, ssh_host_keys and bin belong to root (10-user.sh, 20-sshd.sh, below); claude-home to the agent.
 LC_DATA=/data
 LC_BIN_CACHE="${LC_BIN_CACHE:-$LC_DATA/bin}"
-LC_KNOWN_FEATURES="mux dashboard statusline git sudo"
+LC_KNOWN_FEATURES="mux dashboard statusline git sudo commonbook"
 
 log()  { printf '%s %s\n' "$LC_TAG" "$*"; }
 warn() { printf '%s WARNING: %s\n' "$LC_TAG" "$*" >&2; }
