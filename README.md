@@ -11,6 +11,7 @@
 [![For LifeOS](https://img.shields.io/badge/For-LifeOS-111827?style=flat)](https://github.com/danielmiessler/LifeOS)
 [![Tested with LifeOS 10.0.215.1](https://img.shields.io/badge/Tested%20with%20LifeOS-10.0.215.1-16A34A?style=flat)](#compatibility)
 [![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat)](docker-compose.yml)
+[![Buy me a coffee](https://img.shields.io/badge/Buy_me_a_coffee-FFDD00?style=flat&logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/basjes)
 
 </div>
 
@@ -118,7 +119,7 @@ Tested with LifeOS **10.0.215.1**, Claude Code **2.1.346** and bun **1.4.5**, on
 | Host | Runtime | Status |
 |---|---|---|
 | Linux amd64 | Docker Engine 29.10.1 with Compose v5.8.1 | tested: boot test with a second start and a recreate, optional features, symlink test, back-up and restore |
-| Linux arm64 | Docker Engine with the Compose plugin | not tested |
+| Linux arm64 | Docker Engine on the GitHub `ubuntu-24.04-arm` runner | tested in CI: start-up scripts exit 0, `lifeos` on the PATH, sshd listens, symlink test |
 | macOS Intel (macOS 26, 16 GiB) | Colima v0.10.3 (`vz`, `virtiofs`) with Lima v2.3.1 | tested: boot test with a second start, symlink test, back-up and restore |
 | macOS Intel (macOS 26, 16 GiB) | Docker Desktop (engine 29.9.3) | tested: boot test with a second start, symlink test |
 | macOS Apple Silicon | Colima | not tested |
@@ -141,8 +142,10 @@ What "tested" covers on the Intel Mac:
 The optional features `mux`, `dashboard`, `statusline` and `git` were started and checked on Linux amd64 and on
 the Mac with Colima.
 
-Not tested yet: `sudo` turned on, `colima delete`, a restart of the Mac, Apple Silicon, Linux arm64, LifeOS on
-Linux and under Docker Desktop, back-up and restore under Docker Desktop, and the CI workflow.
+The CI workflow runs the same boot test on GitHub's amd64 and arm64 runners on every push.
+
+Not tested yet: `sudo` turned on, `colima delete`, a restart of the Mac, Apple Silicon, LifeOS on Linux and under
+Docker Desktop, and back-up and restore under Docker Desktop.
 
 ## What goes over the network
 
@@ -192,8 +195,10 @@ uses [Colima](https://github.com/abiosoft/colima).
 
 ## Support the project
 
-If this saved you time, the **Sponsor** button at the top of this repository links to a donation page. A donation
-does not buy support, features or priority; it says thanks.
+If this saved you time, you can support it with a donation:
+**[Buy me a coffee](https://buymeacoffee.com/basjes)**.
+
+A donation does not buy support, features or priority; it says thanks.
 
 ## License
 

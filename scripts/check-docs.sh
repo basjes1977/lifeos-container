@@ -228,7 +228,11 @@ check_security_section() {
 check_support() {
   need "$README"
   grep -q '^## Support the project' "$README" || fail "README has no '## Support the project' section"
-  echo "ok: README has a 'Support the project' section"
+  grep -q 'img.shields.io/badge/Buy_me_a_coffee-.*](https://buymeacoffee.com/basjes)' "$README" \
+    || fail "README has no Buy me a coffee badge in its badge row"
+  grep -q '](https://buymeacoffee.com/basjes)' < <(sed -n '/^## Support the project/,/^## /p' "$README") \
+    || fail "the support section has no direct Buy me a coffee link"
+  echo "ok: README has a 'Support the project' section with the donation badge and link"
 }
 
 run_all() {

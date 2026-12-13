@@ -70,7 +70,8 @@ export LIFEOS_ACCEPT_RESPONSIBILITY=${LIFEOS_ACCEPT_RESPONSIBILITY:-}
 PORT=0
 
 compose() { docker compose -p "$PROJECT" "$@"; }
-# shellcheck disable=SC2329 # teardown runs through the EXIT trap, which shellcheck does not follow
+# shellcheck disable=SC2317,SC2329 # teardown runs through the EXIT trap, which shellcheck does not follow
+# (SC2317 is the code shellcheck 0.9 uses for this, SC2329 the code from 0.11 on)
 teardown() {
   compose logs --no-color >"$EVIDENCE/container.log" 2>&1
   compose down -v >/dev/null 2>&1
