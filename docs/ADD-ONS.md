@@ -12,9 +12,9 @@ Each can be used without the other. [Together](#together-commonbook-finds-lifeos
 
 > [!IMPORTANT]
 > **Status.** The two boot test checks in [Testing this guide](#testing-this-guide) passed on Linux amd64 (Docker
-> Engine, the base image this repository pins, LifeOS 10.0.215.1, the container's own Bun) on 2026-12-13. A step
-> marked "measured on Linux amd64" was run by one of them, in the form the label says. Not run: macOS (Colima or
-> Docker Desktop), the override that puts only `mcp` on this container's network, a Commonbook server of your own
+> Engine, the base image this repository pins, LifeOS 10.0.215.1, the container's own Bun) on 2026-12-13, and on a Mac
+> with Apple Silicon (arm64, Colima 0.10.3, Docker 29.5.2) the same day. A step marked "measured on Linux amd64" was
+> run by one of them, in the form the label says. Not run: Docker Desktop, the override that puts only `mcp` on this container's network, a Commonbook server of your own
 > outside the test, and an `https://` URL; those stay **not tested**. What the guide says about lifeos-imap and
 > Commonbook beyond that is read in their own documentation and source (the version is named where it matters).
 
@@ -306,7 +306,11 @@ through Claude Code (rather than with curl) is **not tested**.
 throwaway server on the test's network, and remove everything at the end (the server's containers and volumes, and
 for Commonbook its locally built image). They need network access. Run them one after the other. Both passed on
 Linux amd64 on 2026-12-13, including the recreate leg, the exact refusal check and GreenMail running as your user,
-and nothing was left behind (no container, no network):
+and nothing was left behind (no container, no network). Both also passed on a Mac with Apple Silicon (arm64, Colima
+0.10.3 with `vz` and `virtiofs`, Docker 29.5.2) on 2026-12-13, at commit 4248c69. On a Mac, the script uses the
+active Docker context and starts no Colima itself, so point it at the profile you mean (`DOCKER_CONTEXT=colima-<profile>`),
+and clone the repository inside your home folder, the only folder Colima shares by default (see the
+[Mac guide](MAC.md)):
 
 ```sh
 LIFEOS_ACCEPT_RESPONSIBILITY=yes bash scripts/boot-test.sh --assert imap-addon
