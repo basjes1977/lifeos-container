@@ -23,7 +23,9 @@ Each can be used without the other. [Together](#together-commonbook-finds-lifeos
 `imap.ts` is not a standalone program: it lives in `~/.claude/LIFEOS/TOOLS/Imap/` and imports LifeOS's own mail
 helpers and send gate (`../gmail.ts`, `../lib/SendGate.ts`, `../LifeosConfig`), per its
 [INSTALL.md](https://github.com/basjes1977/lifeos-imap/blob/main/INSTALL.md). In this container, `~/.claude` is a link
-into the volume, so the tool, its account file and the password survive a recreate.
+into the volume, so the tool, its account file and the password survive a recreate. The boot test checks that: after
+a recreate on the same volume, `profile` and `list` must work again with nothing set up anew (measured on Linux
+amd64, 2026-12-13).
 
 ### Before you start
 
@@ -80,7 +82,9 @@ and a connection without TLS or with a certificate it cannot verify (lifeos-imap
 
 Measured: the folder from `credentialDir()`, `mkdir -m 700` and an account file with mode 600 holding the test
 server's host and the ports 3993 and 3465 with `"secure": true`. The test wrote that file directly instead of
-copying and editing `account.example.json`. Without a password, `imap.ts profile` refused, as it should.
+copying and editing `account.example.json`. Without a password, `imap.ts profile` failed, as it should; the check
+that it fails with imap.ts's own reason, `password env IMAP_PASSWORD is not set`, and not with some other error,
+passed too (measured on Linux amd64, 2026-12-13).
 
 ### 3. The password, from a source (measured on Linux amd64, boot test imap-addon, 2026-12-13)
 
@@ -180,8 +184,8 @@ Commonbook host there. Pick one of these (**not tested**, except the shape the b
 
 - **Another machine.** Put a reverse proxy with TLS in front of the MCP server, as Commonbook's *Running it for a
   team* page says, and use its `https://` URL, for example `https://commonbook.example.org/mcp`.
-- **The same Linux machine.** The server's port on the host's `127.0.0.1` cannot be reached from inside the
-  container. Put the MCP server on this container's network instead, with a `compose.override.yaml` in the Commonbook
+- **The same Linux machine.** Commonbook publishes its port on the host's `127.0.0.1`. Whether this container can
+  reach a port there was not measured (**not tested**; see also [What is not safe](WHAT-IS-NOT-SAFE.md)). Put the MCP server on this container's network instead, with a `compose.override.yaml` in the Commonbook
   folder (Compose reads that file next to `compose.yaml` by default, per
   [Docker's docs](https://docs.docker.com/compose/how-tos/multiple-compose-files/merge/)), then `docker compose up -d`
   there, after this container is up:
@@ -203,8 +207,8 @@ Commonbook host there. Pick one of these (**not tested**, except the shape the b
   test network, so that it creates no extra network, and the container reached `http://mcp:8080/mcp` there.
 - **The same Mac.** The container reaches services on the Mac's loopback through `host.docker.internal`
   ([measured for other services](MAC.md#the-container-can-reach-services-on-your-mac), not for Commonbook), so the
-  URL would be `http://host.docker.internal:8080/mcp`, again with `--allow-insecure-http`. The firewall rule in that
-  section of the Mac guide blocks this path too.
+  URL would be `http://host.docker.internal:8080/mcp`, again with `--allow-insecure-http`. If you added the firewall
+  rule from that section of the Mac guide, it is likely to block this path too (**not tested**).
 
 ### The token in the container (measured on Linux amd64, boot test commonbook-addon, 2026-12-13)
 
@@ -301,7 +305,8 @@ through Claude Code (rather than with curl) is **not tested**.
 `scripts/boot-test.sh` has one check for each half. Both start a throwaway container as usual, add their own
 throwaway server on the test's network, and remove everything at the end (the server's containers and volumes, and
 for Commonbook its locally built image). They need network access. Run them one after the other. Both passed on
-Linux amd64 on 2026-12-13, and nothing was left behind (no container, no network):
+Linux amd64 on 2026-12-13, including the recreate leg, the exact refusal check and GreenMail running as your user,
+and nothing was left behind (no container, no network):
 
 ```sh
 LIFEOS_ACCEPT_RESPONSIBILITY=yes bash scripts/boot-test.sh --assert imap-addon
@@ -312,15 +317,23 @@ bash scripts/boot-test.sh --features commonbook --assert commonbook-addon
   name `greenmail`, made with `keytool` from that image, and one user with a random password. It delivers a test
   message over GreenMail's SMTP port, then follows steps 1 to 4 above in the container: the pinned commit, `bun
   install --frozen-lockfile`, `bun test imap.test.ts`, the account file, `profile` refused while no password is set,
-  the password through `Secrets.ts set` on stdin, then `profile` and `list`, which must show the test message. It
+  the password through `Secrets.ts set` on stdin, then `profile` and `list`, which must show the test message, and
+  the same `profile` and `list` once more after a recreate on the same volume. GreenMail runs as your own user so that
+  its keystore can stay mode 600, and its start script puts its options on the java command line, so the test
+  password and the keystore password are visible with `ps` on the host while it runs (both are throwaway values). It
   needs LifeOS Core: when `/LifeOS setup` was not run (it needs a Claude login), the check runs the mechanical half
   of it, the LifeOS skill's `Tools/InstallAll.ts --yes`, and says so in its result.
 - **`commonbook-addon`** checks that `jq` and `python3` are there and that sudo is not, fetches Commonbook at commit
   `defbe7d`, and starts its `compose.yaml` under its own project name with an override: no published port, an image
-  name of its own, and the test's network instead of a new one. It indexes `lifeos-imap` and `lifeos-container` of
-  GitHub user `basjes1977` without a token (set `LCT_GITHUB_TOKEN` to use one), waits for the first sync cycle, runs
+  name of its own, and the test's network instead of a new one. Unlike the guide, which puts only `mcp` on this
+  container's network, the test puts all of Commonbook there, so during the test the agent could also reach
+  Postgres and the sync service. It indexes `lifeos-imap` and `lifeos-container` of
+  GitHub user `basjes1977` without a token (set `LCT_GITHUB_TOKEN` to use one; measured: after a few runs in an hour
+  from one address, the first sync fails with "HTTP Error 403: rate limit exceeded", and the run passes again once
+  GitHub's limit resets), waits for the first sync cycle, runs
   the client installer in the container with `--url http://mcp:8080/mcp --token-file ~/.claude/commonbook.token
   --allow-insecure-http`, and asks `find_existing` over MCP with curl; the answer must name `lifeos-imap`. Building
   Commonbook needs Docker BuildKit (buildx), per its install page.
 
-Each failure names the step that failed, and the logs stay in `.harness/evidence`.
+Each failure names the step that failed, and the logs stay in `.harness/evidence`, which only your user can open
+(mode 700), because a log can hold a token when `LCT_GITHUB_TOKEN` is set.

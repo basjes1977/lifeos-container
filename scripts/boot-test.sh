@@ -69,7 +69,8 @@ EVIDENCE=$ROOT/.harness/evidence/$RUN_ID
 # file bind-mounted from /tmp or /var/folders arrives in the container as an empty directory (seen on a Mac).
 mkdir -p "$ROOT/.harness/work"
 WORK=$(mktemp -d "$ROOT/.harness/work/run.XXXXXX")
-mkdir -p "$EVIDENCE"
+# Logs can hold a token (LCT_GITHUB_TOKEN reaches Commonbook's sync container), so only this user reads them.
+mkdir -p "$EVIDENCE" && chmod 700 "$ROOT/.harness/evidence" "$EVIDENCE" || exit 2
 ssh-keygen -q -t ed25519 -N '' -C boot-test -f "$WORK/key" || exit 2
 cp "$WORK/key.pub" "$WORK/authorized_keys"
 
@@ -695,7 +696,11 @@ last_failed() { grep '^FAILED ' <<<"$1" | tail -n 1; }
 # GreenMail up, a test message delivered over its plain SMTP port (no login), clone at the pinned commit,
 # bun install --frozen-lockfile, bun test imap.test.ts, the account file (mode 600 in a 700 folder), profile refused
 # while no password is set, the password through Secrets.ts on stdin, then profile and list, which must show the
-# test message. No command line carries the password: it travels on stdin and in GreenMail's env file only.
+# test message; then a recreate on the same volume, after which profile and list must work again unchanged.
+# Inside the agent's container the password travels on stdin only. GreenMail is different: its run_greenmail.sh
+# (2.1.18) does `exec java $JAVA_OPTS $GREENMAIL_OPTS ... -jar`, so the test password and the keystore password from
+# the env file end up on the java command line, readable with ps on the host. Its docs name no other way to set
+# users or the keystore password, so both are throwaway values made for this run and gone with it.
 IMAP_REPO=${LCT_IMAP_REPO:-https://github.com/basjes1977/lifeos-imap.git}
 IMAP_COMMIT=${LCT_IMAP_COMMIT:-6f961f7a97c44802614e4cfb98469ea4ba2d7062}
 # 2.1.18, the stable release named on GreenMail's project page; digest of the multi-arch index on Docker Hub (2026-12-13)
@@ -708,7 +713,8 @@ core_ready() { as_agent 'cd ~/.claude/LIFEOS/TOOLS && test -f gmail.ts && test -
 GM_NAME=
 start_greenmail() {
   local net=$1 pw=$2 dir=$WORK/greenmail ks name=$GM_NAME
-  mkdir -p "$dir" && chmod 755 "$dir" || { echo "could not create $dir"; return 1; }
+  # The keystore holds the private key: 600 in a 700 folder, and GreenMail runs as this user (as keytool does) to read it.
+  mkdir -p "$dir" && chmod 700 "$dir" || { echo "could not create $dir"; return 1; }
   docker pull -q "$GM_IMAGE" >>"$EVIDENCE/greenmail-setup.log" 2>&1 || { echo "could not pull $GM_IMAGE"; return 1; }
   ks=$(rand_hex 16)
   # the keystore password reaches keytool through its environment (-storepass:env), not through its arguments
@@ -719,12 +725,12 @@ start_greenmail() {
   KS_PW=$ks docker run --rm --user "$(id -u):$(id -g)" -e KS_PW -v "$dir:/out" --entrypoint keytool "$GM_IMAGE" \
     -exportcert -rfc -alias greenmail -keystore /out/greenmail.p12 -storepass:env KS_PW -file /out/greenmail.pem \
     >>"$EVIDENCE/greenmail-setup.log" 2>&1 || { echo "keytool could not export the test certificate"; return 1; }
-  chmod 644 "$dir/greenmail.p12" "$dir/greenmail.pem" || { echo "could not make the test keystore readable"; return 1; }
+  chmod 600 "$dir/greenmail.p12" && chmod 644 "$dir/greenmail.pem" || { echo "could not set the modes of the test keystore"; return 1; }
   # Without -Dgreenmail.auth.disabled (the image's default), so only the configured password logs in.
   # The env file stays outside the folder GreenMail mounts, and only this user can read it.
   (umask 077 && printf 'GREENMAIL_OPTS=%s\n' "-Dgreenmail.setup.test.all -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.tls.keystore.file=/keys/greenmail.p12 -Dgreenmail.tls.keystore.password=$ks -Dgreenmail.users=test:$pw@example.org -Dgreenmail.users.login=email" >"$WORK/greenmail.env") \
     || { echo "could not write the GreenMail env file"; return 1; }
-  docker run -d --name "$name" --network "$net" --network-alias "$GM_ALIAS" --env-file "$WORK/greenmail.env" \
+  docker run -d --name "$name" --user "$(id -u):$(id -g)" --network "$net" --network-alias "$GM_ALIAS" --env-file "$WORK/greenmail.env" \
     -v "$dir:/keys:ro" "$GM_IMAGE" >>"$EVIDENCE/greenmail-setup.log" 2>&1 || { echo "GreenMail did not start"; return 1; }
   for _ in $(seq 1 60); do
     in_ct nc -z -w 3 "$GM_ALIAS" 3993 2>/dev/null && in_ct nc -z -w 3 "$GM_ALIAS" 3025 2>/dev/null && return 0
@@ -786,9 +792,13 @@ mkdir -p -m 700 "$dir" && chmod 700 "$dir" || fail account "could not create $di
 }
 JSON
 ) && chmod 600 "$dir/main.json" || fail account "could not write $dir/main.json"
-if SSL_CERT_FILE=$HOME/lct-imap/greenmail-ca.pem timeout 60 bun imap.ts profile >/dev/null 2>&1; then
+# Not any failure: the refusal must be the one imap.ts gives when the password source is empty.
+if np=$(SSL_CERT_FILE=$HOME/lct-imap/greenmail-ca.pem timeout 60 bun imap.ts profile 2>&1); then
   fail no-password "imap.ts profile worked before any password was set"
 fi
+printf '%s\n' "$np"
+grep -qF 'password env IMAP_PASSWORD is not set' <<<"$np" \
+  || fail no-password "imap.ts profile failed without a password, but not with \"password env IMAP_PASSWORD is not set\""
 echo "OK until the password"
 EOF
   out=$(remote_script "$IMAP_REPO" "$IMAP_COMMIT" "$GM_ALIAS" "$GM_USER" <"$WORK/imap-install.sh" 2>&1)
@@ -817,7 +827,19 @@ EOF
   rc=$?
   printf '%s\n' "$out" >"$EVIDENCE/imap-read.log"
   [ "$rc" -eq 0 ] || { bad "$name" "$(last_failed "$out") (see $EVIDENCE/imap-read.log)"; return; }
-  pass "$name (lifeos-imap ${IMAP_COMMIT:0:7}: tests passed, profile and list read the test mailbox$note)"
+
+  # The guide says the tool, its account file and the password survive a recreate: recreate on the same volume and
+  # read again with nothing set up anew. Only the test CA is copied again, because ~/lct-imap is test scaffolding
+  # outside the volume. GreenMail keeps its mail in memory and stays up on the same network.
+  start_up --force-recreate || { bad "$name" "recreate: docker compose up --force-recreate failed (see $EVIDENCE/up-*.log)"; return; }
+  wait_ready || { bad "$name" "recreate: no ssh login after the recreate"; return; }
+  as_agent 'umask 077 && mkdir -p ~/lct-imap && cat >~/lct-imap/greenmail-ca.pem' <"$WORK/greenmail/greenmail.pem" \
+    || { bad "$name" "recreate: could not copy the test CA into the container again"; return; }
+  out=$(remote_script "$subject" <"$WORK/imap-read.sh" 2>&1)
+  rc=$?
+  printf '%s\n' "$out" >"$EVIDENCE/imap-read-recreate.log"
+  [ "$rc" -eq 0 ] || { bad "$name" "recreate: $(last_failed "$out") (see $EVIDENCE/imap-read-recreate.log)"; return; }
+  pass "$name (lifeos-imap ${IMAP_COMMIT:0:7}: tests passed, profile and list read the test mailbox, also after a recreate$note)"
 }
 
 # commonbook-addon (ISC-127): a throwaway Commonbook built from its own compose.yaml at a pinned commit, with an
@@ -856,6 +878,9 @@ assert_commonbook_addon() {
   for out in "${g[@]}"; do inc="$inc${inc:+, }\"$out\""; done
   printf 'sources:\n  - type: github\n    user: %s\n    include: [%s]\n' "$CB_GH_USER" "$inc" >"$WORK/commonbook-repos.yaml"
   CB_IMAGE=lct-commonbook:$RUN_ID
+  # This differs from the guide: here all of Commonbook (postgres, sync and mcp) joins the agent's network, so
+  # during the test the agent could reach Postgres and sync too. The guide puts only mcp on that network. A network
+  # of Commonbook's own beside it was left out because not every Docker host has an address pool free for one.
   cat >"$WORK/commonbook-override.yaml" <<EOF
 services:
   sync:
