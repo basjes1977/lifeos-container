@@ -16,6 +16,7 @@
 #   readme-size     README is at most 250 lines and has no emoji
 #   security-section README has a Security section that says what the container does and does not protect
 #   support         README has a "Support the project" section
+#   related         README has a "Related projects" section naming lifeos-imap and Commonbook, linking docs/ADD-ONS.md
 #   security-lists  passed on to scripts/check-security-docs.sh
 #   weak <topic>    passed on to scripts/check-security-docs.sh (sudo, image, sandbox, keys)
 #   all             every check above except the two that are passed on
@@ -235,10 +236,22 @@ check_support() {
   echo "ok: README has a 'Support the project' section with the donation badge and link"
 }
 
+check_related() {
+  need "$README" docs/ADD-ONS.md
+  local body name
+  body=$(section "$README" "Related projects")
+  [ -n "$body" ] || fail "README has no section '## Related projects'"
+  for name in lifeos-imap Commonbook; do
+    grep -q "^- .*\[$name\](https://github.com/" <<<"$body" || fail "'Related projects' has no line for $name with its link"
+    grep -q '](docs/ADD-ONS.md' < <(grep "^- .*\[$name\]" <<<"$body") || fail "the $name line does not link docs/ADD-ONS.md"
+  done
+  echo "ok: README names lifeos-imap and Commonbook under 'Related projects', each linking docs/ADD-ONS.md"
+}
+
 run_all() {
   local c rc=0
   for c in colima-start mac-binds delete-warning backup-restore alternatives readme-head readme-problem diagram \
-    compat-table install-docs looks-like exfil-warning readme-size security-section support; do
+    compat-table install-docs looks-like exfil-warning readme-size security-section support related; do
     bash "$0" "$c" || rc=1
   done
   return "$rc"
@@ -260,10 +273,11 @@ case "${1:-}" in
   readme-size) check_readme_size ;;
   security-section) check_security_section ;;
   support) check_support ;;
+  related) check_related ;;
   security-lists | weak) exec bash "$(dirname "$0")/check-security-docs.sh" "$@" ;;
   all) run_all ;;
   *)
-    sed -n '2,22p' "$0" >&2
+    sed -n '2,23p' "$0" >&2
     exit 2
     ;;
 esac
