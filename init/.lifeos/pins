@@ -10,9 +10,9 @@
 #                              as LIFEOS_EXPECTED_SHA256, so the installer checks the release against this value and
 #                              not against a digest from its own host
 #
-# Recorded 2026-12-13 for 10.0.215.1:
-#   - the commit is what api.github.com reports for the tag v10.0.215.1, and what the project's digest record
-#     https://ourlifeos.ai/releases/v10.0.215.1.sha256 names;
+# Recorded 2026-12-14 for 10.0.311.1:
+#   - the commit is what api.github.com reports for the tag v10.0.311.1, and what the project's digest record
+#     https://ourlifeos.ai/releases/v10.0.311.1.sha256 names;
 #   - the archive sha256 was computed over two downloads of the archive (github.com/.../archive/<commit>.tar.gz and
 #     codeload.github.com) and equals the sha256 in the project's digest record;
 #   - the installer sha256 is the same for LifeOS/install/install.sh inside that archive, for the file at the commit
@@ -31,7 +31,7 @@
 #   4. put the four values below, and set LIFEOS_VERSION in docker-compose.yml and .env.example to the same version
 #      (scripts/check-scripts.sh lifeos-pin checks that they agree)
 LIFEOS_PIN_REPO=danielmiessler/LifeOS
-LIFEOS_PIN_VERSION=10.0.215.1
-LIFEOS_PIN_COMMIT=8eccb301b70ecc8b43a6f5c128a493f813717e89
-LIFEOS_PIN_INSTALLER_SHA256=29d18729bf4db50bbc979109e6426c017fa3937bf10a567cc09c55df20adc015
-LIFEOS_PIN_ARCHIVE_SHA256=837d3bfe25f526e1d37a53333eafec59815bd35a723895d3df494071806e4beb
+LIFEOS_PIN_VERSION=10.0.311.1
+LIFEOS_PIN_COMMIT=0a2eed36362107f3a7f15125b4056d901691f070
+LIFEOS_PIN_INSTALLER_SHA256=20e2c8f8d909b339fe03618aeb0782e8b680a510fa3881c4e48cb43ffc16b542
+LIFEOS_PIN_ARCHIVE_SHA256=e911ce4769cc5db4b94dcdeb307cd4f74356bdcf30c5b0a0968beb656c119239

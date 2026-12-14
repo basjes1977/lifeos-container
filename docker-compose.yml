@@ -21,7 +21,7 @@ services:
       # default): such a version is refused and the installed copy stays. See .env.example.
       CLAUDE_CODE_ALLOW_UNLOCKED: ${CLAUDE_CODE_ALLOW_UNLOCKED:-}
       DISABLE_AUTOUPDATER: "1"
-      LIFEOS_VERSION: ${LIFEOS_VERSION:-10.0.215.1}
+      LIFEOS_VERSION: ${LIFEOS_VERSION:-10.0.311.1}
       # Stays empty until you set it yourself in .env. See INSTALL.md.
       LIFEOS_ACCEPT_RESPONSIBILITY: ${LIFEOS_ACCEPT_RESPONSIBILITY:-}
     volumes:
