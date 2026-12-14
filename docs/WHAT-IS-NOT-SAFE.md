@@ -42,7 +42,7 @@ handed to it with a pinned sha256 that it must match before it unpacks anything.
 archive, or a `LIFEOS_VERSION` other than the pinned one stops the install with a message. The pins were compared
 by the maintainer on 2026-12-13 with the digest record the LifeOS project publishes at `ourlifeos.ai`. What you
 still trust: GitHub and the LifeOS repository at that commit, and the maintainer of this repository who chose the
-pins. The pinned install was tested on Linux amd64 with LifeOS 10.0.215.1 (the boot test's `lifeos-placed`: both
+pins. The pinned install was tested on Linux amd64 with LifeOS 10.0.311.1 (the boot test's `lifeos-placed`: both
 sha256 checks logged, the LifeOS skill placed). The download itself is not forced to https
 by the upstream script, so the sha256 is what holds the content, not the transport. GitHub does not promise that its
 generated archives stay byte-for-byte the same; if they change, the install fails closed until the pin is updated.

@@ -74,7 +74,7 @@ in the [LifeOS project](https://github.com/danielmiessler/LifeOS) first.
   runs the LifeOS installer as the agent user, for the one version this repository pins (`init/.lifeos/pins`;
   `LIFEOS_VERSION` must be empty or equal to it). The installer script comes from `raw.githubusercontent.com` at a
   pinned commit and the release archive from `github.com`; both must match a sha256 pinned in this repository, or
-  the install stops with a message. This pinned install was tested on Linux amd64 with LifeOS 10.0.215.1; on a Mac it
+  the install stops with a message. This pinned install was tested on Linux amd64 with LifeOS 10.0.311.1; on a Mac it
   is **not tested** yet.
 - **If you leave it empty**, the container places nothing. You can run the LifeOS installer yourself over ssh later,
   following the LifeOS instructions (**not tested** in this container).

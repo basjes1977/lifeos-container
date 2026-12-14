@@ -9,7 +9,7 @@
 [![CI](https://github.com/basjes1977/lifeos-container/actions/workflows/ci.yml/badge.svg)](https://github.com/basjes1977/lifeos-container/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-60A5FA?style=flat)](LICENSE)
 [![For LifeOS](https://img.shields.io/badge/For-LifeOS-111827?style=flat)](https://github.com/danielmiessler/LifeOS)
-[![Tested with LifeOS 10.0.215.1](https://img.shields.io/badge/Tested%20with%20LifeOS-10.0.215.1-16A34A?style=flat)](#compatibility)
+[![Tested with LifeOS 10.0.311.1](https://img.shields.io/badge/Tested%20with%20LifeOS-10.0.311.1-16A34A?style=flat)](#compatibility)
 [![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat)](docker-compose.yml)
 [![Buy me a coffee](https://img.shields.io/badge/Buy_me_a_coffee-FFDD00?style=flat&logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/basjes)
 
@@ -46,7 +46,7 @@ $ docker logs lifeos-agent
 …
 [lifeos-container] state links and launcher ready
 …
-[lifeos-container] LifeOS 10.0.215.1 placed. Next: log in to Claude over ssh and run the first run, see INSTALL.md.
+[lifeos-container] LifeOS 10.0.311.1 placed. Next: log in to Claude over ssh and run the first run, see INSTALL.md.
 …
 [ls.io-init] done.
 $ ssh -p 2222 agent@127.0.0.1
@@ -130,7 +130,7 @@ it was tested.
 
 ## Compatibility
 
-Tested with LifeOS **10.0.215.1**, Claude Code **2.1.346** and bun **1.4.5**, on the base image
+Tested with LifeOS **10.0.311.1** (pinned install on Linux amd64; the macOS rows were measured with 10.0.215.1), Claude Code **2.1.346** and bun **1.4.5**, on the base image
 `linuxserver/openssh-server` `10.3_p1-r2-ls246`.
 
 | Host | Runtime | Status |
