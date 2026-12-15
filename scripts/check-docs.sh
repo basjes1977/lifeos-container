@@ -17,6 +17,7 @@
 #   security-section README has a Security section that says what the container does and does not protect
 #   support         README has a "Support the project" section
 #   related         README has a "Related projects" section naming lifeos-imap and Commonbook, linking docs/ADD-ONS.md
+#   dashboard-ssh-config  docs/MAC.md has an ~/.ssh/config block for the dashboard tunnel that ssh reads, with its tested status
 #   security-lists  passed on to scripts/check-security-docs.sh
 #   weak <topic>    passed on to scripts/check-security-docs.sh (sudo, image, sandbox, keys)
 #   all             every check above except the two that are passed on
@@ -248,10 +249,33 @@ check_related() {
   echo "ok: README names lifeos-imap and Commonbook under 'Related projects', each linking docs/ADD-ONS.md"
 }
 
+# dashboard-ssh-config: the block under "The dashboard" is its own Host with the one forward, ssh itself reads every
+# line of it (ssh -G parses the file and connects to nothing), and the section says the block is not tested.
+check_dashboard_ssh_config() {
+  need "$MAC"
+  local body block tmp out want
+  body=$(section "$MAC" "The dashboard")
+  [ -n "$body" ] || fail "$MAC has no section '## The dashboard'"
+  block=$(printf '%s\n' "$body" | awk '/^Host lifeos-pulse$/ { on = 1 } /^```/ { on = 0 } on')
+  [ -n "$block" ] || fail "'The dashboard' has no ssh config block that starts with 'Host lifeos-pulse'"
+  command -v ssh >/dev/null || fail "ssh is not installed, so the block cannot be parsed"
+  tmp=$(mktemp)
+  printf '%s\n' "$block" >"$tmp"
+  out=$(ssh -G -F "$tmp" lifeos-pulse 2>&1) || { rm -f "$tmp"; fail "ssh -G rejects the block: $out"; }
+  rm -f "$tmp"
+  for want in 'localforward 31337 [127.0.0.1]:31337' 'sessiontype none' 'exitonforwardfailure yes'; do
+    grep -qxF -- "$want" <<<"$out" || fail "ssh -G on the block does not say: $want"
+  done
+  [ "$(grep -c '^localforward ' <<<"$out")" -eq 1 ] || fail "the block has more than one forward"
+  grep -qF 'not tested as typed against this container' <<<"$body" || fail "the block does not carry its 'not tested' label"
+  echo "ok: the dashboard ssh config block is present, parsed by ssh and labelled"
+}
+
 run_all() {
   local c rc=0
   for c in colima-start mac-binds delete-warning backup-restore alternatives readme-head readme-problem diagram \
-    compat-table install-docs looks-like exfil-warning readme-size security-section support related; do
+    compat-table install-docs looks-like exfil-warning readme-size security-section support related \
+    dashboard-ssh-config; do
     bash "$0" "$c" || rc=1
   done
   return "$rc"
@@ -274,10 +298,11 @@ case "${1:-}" in
   security-section) check_security_section ;;
   support) check_support ;;
   related) check_related ;;
+  dashboard-ssh-config) check_dashboard_ssh_config ;;
   security-lists | weak) exec bash "$(dirname "$0")/check-security-docs.sh" "$@" ;;
   all) run_all ;;
   *)
-    sed -n '2,23p' "$0" >&2
+    sed -n '2,24p' "$0" >&2
     exit 2
     ;;
 esac
