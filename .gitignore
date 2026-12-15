@@ -7,3 +7,8 @@ lifeos-config-backup.tgz
 !.env.example
 *.key
 *.pem
+
+# Your own start-up scripts (INSTALL.md, Your own additions) and your own compose override stay out of git.
+init.local/*
+!init.local/.gitkeep
+docker-compose.override.yml

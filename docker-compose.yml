@@ -35,6 +35,7 @@ services:
       # does not send a root write to another file.
       # the scripts keep their execute bit when bind-mounted from a Mac (tested with Colima and Docker Desktop)
       - ./init:/custom-cont-init.d:ro
+      - ./init.local:/run/lifeos-container/init.local:ro
       # A file with your PUBLIC key(s), one per line. Never a private key.
       - ${AUTHORIZED_KEYS_FILE:-./authorized_keys}:/run/lifeos-container/authorized_keys:ro
     ports:
