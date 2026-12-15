@@ -45,8 +45,37 @@ jobs:
       - name: Scan the repository and its history
         run: ./gitleaks detect --source . --no-banner
 
+  # The boot test starts a container, which no document changes. This job says whether a change touches anything
+  # besides documents (*.md, docs/, .env.example, LICENSE); the boot test runs only then. When the changed files
+  # cannot be listed, the boot test runs.
+  changes:
+    name: Does the change need the boot test
+    runs-on: ubuntu-24.04
+    outputs:
+      boot: ${{ steps.diff.outputs.boot }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: List the changed files
+        id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          boot=true
+          if files=$(git diff --name-only "$BASE...$HEAD" 2>/dev/null) && [ -n "$files" ]; then
+            if ! printf '%s\n' "$files" | grep -Evq '(\.md$|^docs/|^\.env\.example$|^LICENSE$)'; then
+              boot=false
+            fi
+          fi
+          printf '%s\n' "$files"
+          echo "boot=$boot" | tee -a "$GITHUB_OUTPUT"
+
   boot:
     name: Boot test on ${{ matrix.arch }}
+    needs: changes
+    if: needs.changes.outputs.boot == 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
