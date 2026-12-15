@@ -160,7 +160,7 @@ What "tested" covers on the Intel Mac:
 The optional features `mux`, `dashboard`, `statusline` and `git` were started and checked on Linux amd64 and on
 the Mac with Colima. The `commonbook` feature was checked on Linux amd64 only.
 
-The CI workflow runs the same boot test on GitHub's amd64 and arm64 runners on every push.
+CI runs the same boot test on GitHub's amd64 and arm64 runners on every change that touches more than documents.
 
 The hardening asserts (`caps`, `no-new-privs`, `limits`, `health`, `cc-lock`, `sshd-restrict`, `net-closed`) passed
 on Linux amd64, on GitHub's arm64 runner and on Apple Silicon with Colima 0.10.3 (commit 82b0c85). `sudo` turned on
