@@ -1,0 +1,21 @@
+name: LifeOS pin
+
+# Once a week: is the LifeOS release this repository pins still the project's latest? The job fails when it is not,
+# and GitHub then mails the repository owner. It changes nothing and holds no write permission: moving the pin is
+# scripts/update-pin.sh, run by a person or an agent who reads the new installer and opens a pull request.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: The pinned LifeOS release is the latest
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Compare the pin with the latest LifeOS release
+        run: bash scripts/update-pin.sh --check
