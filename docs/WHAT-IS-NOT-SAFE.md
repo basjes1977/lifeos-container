@@ -141,6 +141,20 @@ your machine out. Do not put it in a folder that is synced to a cloud service (f
 by a backup tool such as Time Machine unless you accept that copy, or encrypt it first. Encrypting it is **not
 tested**.
 
+The same holds for the backups a LifeOS update makes itself, in `/data/lifeos-update/backup/` on the volume: each
+is a copy of the whole of `~/.claude`, the Claude login included. Only the agent user can read that folder, and the
+two newest are kept. Whoever can read the volume on the host can read them.
+
+## A LifeOS update runs LifeOS's own code at start
+
+With `LIFEOS_ACCEPT_RESPONSIBILITY=yes`, a start that finds an older LifeOS on the volume runs the pinned LifeOS
+installer and the LifeOS update chain as the agent user, without asking again
+([INSTALL.md](../INSTALL.md#updating-lifeos)). The installer and the release archive are checked against the sha256
+values this repository pins; what that code does is LifeOS's, and we did not review it. It rewrites the hooks and
+permission rules LifeOS ships in `~/.claude/settings.json`. Measured on Linux amd64 for one update (10.0.215.1 to
+10.0.311.1); other versions, arm64 and macOS are **not tested**. If you do not want this, leave
+`LIFEOS_ACCEPT_RESPONSIBILITY` empty after the first start, and update LifeOS yourself over ssh.
+
 ## Loopback publishing depends on the Docker Engine
 
 The ssh port is published as `127.0.0.1:2222`. Measured: it could not be reached from the LAN on an Intel Mac, under
