@@ -275,6 +275,7 @@ if (!/(^|\/)LIFEOS\/LIFEOS_StatusLine\.sh(\s|$)/.test(cmd)) process.exit(3);
 j.statusLine.command = wrapper;
 fs.writeFileSync(file + ".lifeos-container.tmp", JSON.stringify(j, null, 2) + "\n", { mode: 0o600 });
 fs.renameSync(file + ".lifeos-container.tmp", file);'
+# shellcheck disable=SC2016 # single quotes on purpose: settings.json holds the literal text $HOME
 run_as_agent /usr/local/bin/bun -e "$STATUSLINE_FIX" "$AGENT_HOME/.claude/settings.json" '$HOME/.claude/statusline-wrapper.sh' 2>>"$ULOG"
 case $? in
   0)
