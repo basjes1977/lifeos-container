@@ -155,6 +155,13 @@ permission rules LifeOS ships in `~/.claude/settings.json`. Measured on Linux am
 10.0.311.1); other versions, arm64 and macOS are **not tested**. If you do not want this, leave
 `LIFEOS_ACCEPT_RESPONSIBILITY` empty after the first start, and update LifeOS yourself over ssh.
 
+## Your own scripts and override are yours
+
+Scripts in `init.local/` run as root at every start, with the same reach as the scripts of this repository, and a
+`docker-compose.override.yml` can undo any setting of `docker-compose.yml`: publish ssh on every address, add
+capabilities, mount host folders. The checks of this repository (`scripts/check-*.sh`, the boot test) do not read
+either of them. Whoever can write those two places on the host decides what the container does.
+
 ## Loopback publishing depends on the Docker Engine
 
 The ssh port is published as `127.0.0.1:2222`. Measured: it could not be reached from the LAN on an Intel Mac, under

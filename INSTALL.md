@@ -167,6 +167,23 @@ shows the ssh tunnel to reach it; it works the same on Linux.
 After the first run, two add-ons fit this container: mail over IMAP with lifeos-imap, and Commonbook as a client.
 [docs/ADD-ONS.md](docs/ADD-ONS.md) has the steps for both, measured on Linux amd64 by the boot test (not on a Mac).
 
+### Your own additions
+
+Two places take what is yours, and both stay out of git (`.gitignore`), so `git pull` keeps working:
+
+- **`init.local/`** for your own start-up scripts. A file there named like `70-something.sh` runs at every start,
+  after the scripts of this repository, in name order and **as root** (`init/90-local.sh` runs them). They can use
+  the helpers with `. /custom-cont-init.d/.lib.sh`, for example `run_as_agent` and `start_loop`. A script that
+  exits non-zero is named in the start log and the next one still runs.
+- **`docker-compose.override.yml`** for extra mounts, an extra port, or an existing volume. Docker Compose reads
+  it by itself next to `docker-compose.yml`.
+
+Measured on Linux amd64: a script in `init.local/` ran at start, and an override added a read-only volume, a second
+published port and an existing volume as `config`. Mounting a single script into `init/` from an override does
+**not** work: that folder is mounted read-only and Docker cannot create the mount point (measured). What you put in
+these two places is not checked or tested by this repository; see
+[What is not safe](docs/WHAT-IS-NOT-SAFE.md#your-own-scripts-and-override-are-yours).
+
 ## 10. Check your setup
 
 The boot test starts a throwaway copy of the container on an empty volume, with its own project name, key, port and
