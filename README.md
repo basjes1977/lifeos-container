@@ -72,7 +72,8 @@ settings; `…` marks lines left out. The last image line, `[ls.io-init] done.`,
   `caps`, `no-new-privs`, `limits` and `health` passed on the same three hosts. `CPU_LIMIT=2` is refused on a machine
   with one CPU, see [INSTALL.md](INSTALL.md#3-settings-and-your-public-key).
 - **Pinned versions, with one exception.** The base image is pinned by tag and digest. Claude Code, bun and LifeOS
-  have pinned versions, and Claude Code's own auto-updater is off. bun is checked against its published checksum.
+  have pinned versions, and Claude Code's own auto-updater is off. An older LifeOS on the volume is updated to the
+  pinned version at start, with a backup first and your data kept ([INSTALL.md](INSTALL.md#updating-lifeos)). bun is checked against its published checksum.
   Claude Code is installed from a lock file (`init/.claude-code/package-lock.json`, every package pinned by
   integrity hash) by `npm ci` as an unprivileged user without install scripts; the `cc-lock` check passed with
   `mode=lock` on the same three hosts. **The Alpine packages are not pinned:** each install fetches the current

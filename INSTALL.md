@@ -79,7 +79,9 @@ in the [LifeOS project](https://github.com/danielmiessler/LifeOS) first.
 - **If you leave it empty**, the container places nothing. You can run the LifeOS installer yourself over ssh later,
   following the LifeOS instructions (**not tested** in this container).
 
-Either way, the container never touches a LifeOS install that is already on the volume.
+A LifeOS install that is already on the volume keeps your configuration and data. With
+`LIFEOS_ACCEPT_RESPONSIBILITY=yes`, an install older than the pinned version is updated to it at the next start,
+see [Updating LifeOS](#updating-lifeos). Without it, the container never touches an install on the volume.
 
 ## 5. Start the container
 
@@ -207,6 +209,51 @@ in `~/.claude/settings.json`, a skill, or a LifeOS data file, **comes back after
 undo it. You get rid of such a change only with a restore from a backup you made before it, or with a new
 volume (which also removes your login and your LifeOS data). See
 [What is not safe](docs/WHAT-IS-NOT-SAFE.md#state-on-the-volume-survives-a-recreate).
+
+## Updating LifeOS
+
+LifeOS follows the version this repository pins (`init/.lifeos/pins`), the same way Claude Code follows its lock
+file. To update:
+
+```sh
+git pull
+docker compose up -d
+```
+
+At that start the container compares the LifeOS on the volume with the pin. It does nothing when they are equal,
+when yours is newer (you updated it over ssh), when the first run has not finished, or when
+`LIFEOS_ACCEPT_RESPONSIBILITY` is not `yes`. Otherwise it updates, with LifeOS's own installer and update chain:
+
+1. A backup of the whole of `~/.claude` goes to `/data/lifeos-update/backup/` (the two newest are kept). This
+   needs free space on the volume: the size of `~/.claude` plus 2 GB, or the update does not start.
+2. The pinned installer and the LifeOS update chain run as the agent user.
+3. The new version is checked. When a step after the backup fails, the backup is put back and the container starts
+   on the old version; the start log says so.
+
+Until it ends, `lifeos` over ssh answers that an update is running. The result is in
+`/data/lifeos-update/status.json` (`updated`, `rolled_back` or `failed`), with the logs in
+`/data/lifeos-update/log/`. Measured on Linux amd64, from LifeOS 10.0.215.1 to 10.0.311.1, with an 8 GB
+`~/.claude`: about nine minutes, most of it the backup. On a Mac it is **not tested**.
+
+**Who moves the pin.** A weekly workflow (`.github/workflows/lifeos-pin.yml`) fails when LifeOS has a newer
+release than the pin; it changes nothing. `bash scripts/update-pin.sh` then writes the new pin, after checking the
+commit, the release archive and the installer against the project's own digest record. To follow LifeOS faster than
+this repository does, run that script in your own checkout, read the new installer, and start the container again.
+
+**What the update changes.** Your LifeOS data (the `USER` tree: identity, preferences, memory, notes) and the
+Claude login stay as they are; in the measured update, the only files that differed there afterwards were ones LifeOS
+generates itself. LifeOS replaces its own program files, and in `~/.claude/settings.json` it rewrites the hooks and
+permission rules that it ships. The container changes one setting itself: when `statusLine` names LifeOS's own
+statusline script, it is pointed at `~/.claude/statusline-wrapper.sh`, which runs the same script. Without that,
+the update chain stops, because it wants systemd to schedule the statusline refresher (measured). Turn on the
+`statusline` feature if you want that refresher.
+
+**Putting the backup back by hand**, as the agent user over ssh, with no session open:
+
+```sh
+find ~/.claude/ -mindepth 1 -delete
+tar -C ~/.claude/ --strip-components=1 -xzpf /data/lifeos-update/backup/claude-home-<version>-<time>.tar.gz
+```
 
 ## The extra volume next to `lifeos-container_config`
 

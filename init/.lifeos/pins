@@ -20,7 +20,8 @@
 # GitHub does not promise that its generated archives stay byte-for-byte the same; if that changes, the installer
 # stops with a sha256 mismatch (it fails closed) until this file is updated.
 #
-# To move to another release, take every value from that release and check each one yourself:
+# To move to another release: bash scripts/update-pin.sh [version] does the three steps below and writes this file.
+# By hand, take every value from that release and check each one yourself:
 #   1. commit:    curl -fsSL --proto '=https' -H 'Accept: application/vnd.github.sha' \
 #                   https://api.github.com/repos/<repo>/commits/v<version>
 #                 and compare it with the second field of https://ourlifeos.ai/releases/v<version>.sha256
