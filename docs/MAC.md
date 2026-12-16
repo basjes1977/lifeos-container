@@ -281,6 +281,31 @@ port works, others are refused) and passed on Linux amd64, on GitHub's arm64 run
 itself, its own dashboard may already use that port; pick another local port, such as `-L 31338:127.0.0.1:31337`,
 and open that one instead.
 
+To open the tunnel with one short command, put a block for it in `~/.ssh/config` on the machine with the browser:
+
+```
+# not tested as typed against this container
+Host lifeos-pulse
+  HostName 127.0.0.1
+  Port 2222
+  User agent
+  LocalForward 31337 127.0.0.1:31337
+  SessionType none
+  ExitOnForwardFailure yes
+  ServerAliveInterval 30
+```
+
+Then run `ssh lifeos-pulse` and open `http://127.0.0.1:31337`. Per the `ssh_config` manual: `SessionType none` asks
+for no shell, so the command prints nothing while the tunnel is open (stop it as any foreground command, with Ctrl-C;
+it needs OpenSSH 8.7 or newer on the client), and `ExitOnForwardFailure yes` makes ssh stop with an error when the
+local port is taken, instead of connecting without the tunnel. Keep this as its own `Host` block: ssh tries a
+`LocalForward` line on every connection that uses its block, and only one process can hold the local port.
+What was measured: OpenSSH 10.3 reads all seven options (`ssh -G`), and a block of this shape, with another
+host name, port and user, opened the dashboard in a browser on a Mac on 2026-12-15, against a different container
+whose ssh server has the same single forward rule. With this repository's container the block is **not tested**.
+If the container runs on another machine, set `HostName` and `Port` to where its ssh port is reachable; the compose
+file publishes that port on `127.0.0.1` of the Docker host only, so from elsewhere you first need a route to it.
+
 ## Other runtimes
 
 - **Docker Desktop**: tested on the same Intel Mac (engine 29.9.3), boot test with a second start and the symlink test, both on the current `/data` layout; larger companies need a paid subscription, see Docker's licence terms.

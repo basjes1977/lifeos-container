@@ -162,7 +162,7 @@ setuid, so sudo refuses to run and the start log says so. Both cases were measur
 until `NO_NEW_PRIVILEGES=false` is in your `.env`. Add it and run `docker compose up -d` to recreate the container.
 
 The dashboard listens on `127.0.0.1:31337` inside the container and is not published. The [Mac guide](docs/MAC.md#the-dashboard)
-shows the ssh tunnel to reach it; it works the same on Linux.
+shows the ssh tunnel to reach it, and an `~/.ssh/config` block that opens it with one command; it works the same on Linux.
 
 After the first run, two add-ons fit this container: mail over IMAP with lifeos-imap, and Commonbook as a client.
 [docs/ADD-ONS.md](docs/ADD-ONS.md) has the steps for both, measured on Linux amd64 by the boot test (not on a Mac).
