@@ -253,21 +253,25 @@ check_related() {
 # line of it (ssh -G parses the file and connects to nothing), and the section says the block is not tested.
 check_dashboard_ssh_config() {
   need "$MAC"
-  local body block tmp out want
+  local body block fence tmp out want
   body=$(section "$MAC" "The dashboard")
   [ -n "$body" ] || fail "$MAC has no section '## The dashboard'"
   block=$(printf '%s\n' "$body" | awk '/^Host lifeos-pulse$/ { on = 1 } /^```/ { on = 0 } on')
   [ -n "$block" ] || fail "'The dashboard' has no ssh config block that starts with 'Host lifeos-pulse'"
+  # the whole fenced block the Host line sits in, with the label comment above it
+  fence=$(printf '%s\n' "$body" | awk '/^```/ { if (on && keep) print buf; on = !on; buf = ""; keep = 0; next } on { buf = buf $0 "\n" } on && /^Host lifeos-pulse$/ { keep = 1 }')
   command -v ssh >/dev/null || fail "ssh is not installed, so the block cannot be parsed"
   tmp=$(mktemp)
   printf '%s\n' "$block" >"$tmp"
   out=$(ssh -G -F "$tmp" lifeos-pulse 2>&1) || { rm -f "$tmp"; fail "ssh -G rejects the block: $out"; }
   rm -f "$tmp"
-  for want in 'localforward 31337 [127.0.0.1]:31337' 'sessiontype none' 'exitonforwardfailure yes'; do
+  # hostname, port and user are the defaults of docker-compose.yml and .env.example; a block that names others is wrong
+  for want in 'hostname 127.0.0.1' 'port 2222' 'user agent' 'localforward 31337 [127.0.0.1]:31337' 'sessiontype none' \
+    'exitonforwardfailure yes'; do
     grep -qxF -- "$want" <<<"$out" || fail "ssh -G on the block does not say: $want"
   done
   [ "$(grep -c '^localforward ' <<<"$out")" -eq 1 ] || fail "the block has more than one forward"
-  grep -qF 'not tested as typed against this container' <<<"$body" || fail "the block does not carry its 'not tested' label"
+  grep -qF 'not tested as typed against this container' <<<"$fence" || fail "the block does not carry its 'not tested' label"
   echo "ok: the dashboard ssh config block is present, parsed by ssh and labelled"
 }
 

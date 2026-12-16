@@ -295,11 +295,12 @@ Host lifeos-pulse
   ServerAliveInterval 30
 ```
 
-Then run `ssh lifeos-pulse` and open `http://127.0.0.1:31337`. `SessionType none` opens no shell, so the command
-stays quiet until you stop it with Ctrl-C; it needs OpenSSH 8.7 or newer on the client. `ExitOnForwardFailure yes` makes ssh stop
-with an error when the local port is taken, instead of connecting without the tunnel. Keep this as its own `Host`
-block: a `LocalForward` line in the block you use for your normal login makes every second connection fail to take the port.
-What was measured: OpenSSH 10.3 reads all seven lines (`ssh -G`), and a block of this shape, with another
+Then run `ssh lifeos-pulse` and open `http://127.0.0.1:31337`. Per the `ssh_config` manual: `SessionType none` asks
+for no shell, so the command prints nothing while the tunnel is open (stop it as any foreground command, with Ctrl-C;
+it needs OpenSSH 8.7 or newer on the client), and `ExitOnForwardFailure yes` makes ssh stop with an error when the
+local port is taken, instead of connecting without the tunnel. Keep this as its own `Host` block: ssh tries a
+`LocalForward` line on every connection that uses its block, and only one process can hold the local port.
+What was measured: OpenSSH 10.3 reads all seven options (`ssh -G`), and a block of this shape, with another
 host name, port and user, opened the dashboard in a browser on a Mac on 2026-12-15, against a different container
 whose ssh server has the same single forward rule. With this repository's container the block is **not tested**.
 If the container runs on another machine, set `HostName` and `Port` to where its ssh port is reachable; the compose
