@@ -93,6 +93,8 @@ export AGENT_FEATURES=$FEATURES
 export AUTHORIZED_KEYS_FILE=$WORK/authorized_keys
 export GIT_SAFE_DIRECTORIES=/srv/test-a,/srv/test-b
 export LIFEOS_ACCEPT_RESPONSIBILITY=${LIFEOS_ACCEPT_RESPONSIBILITY:-}
+# empty: the pinned version, whatever a local .env says
+export LIFEOS_VERSION=
 # Set here, so a value in a local .env cannot change what the asserts expect without the test knowing.
 export NO_NEW_PRIVILEGES=${NO_NEW_PRIVILEGES:-true}
 # Empty, whatever a local .env says: the start must install Claude Code from the lock.
@@ -103,7 +105,9 @@ case $NO_NEW_PRIVILEGES in
 esac
 PORT=0
 
-compose() { docker compose -p "$PROJECT" "$@"; }
+# Only the compose file of this repository: without -f, Docker Compose also reads a docker-compose.override.yml, and
+# one that names an existing volume makes the throwaway copy start on it and write into it (measured).
+compose() { docker compose -f "$ROOT/docker-compose.yml" -p "$PROJECT" "$@"; }
 # What the add-on asserts start next to the container, on its network; removed before the network goes.
 EXTRA_CONTAINERS=()
 CB_PROJECT=
@@ -633,14 +637,17 @@ UPD_OLD_VERSION=10.0.215.1
 UPD_OLD_COMMIT=8eccb301b70ecc8b43a6f5c128a493f813717e89
 UPD_OLD_INSTALLER_SHA256=29d18729bf4db50bbc979109e6426c017fa3937bf10a567cc09c55df20adc015
 UPD_OLD_ARCHIVE_SHA256=837d3bfe25f526e1d37a53333eafec59815bd35a723895d3df494071806e4beb
-# tree_digest FILE: every file, folder and link under claude-home, with content, owner, mode and link target
+# tree_digest FILE: every file, folder and link under claude-home, with content, owner, mode and link target. Fails when
+# it could not read them, so that two failed digests never count as equal.
 tree_digest() {
   docker exec -i "$PROJECT" sh >"$1" 2>&1 <<'EOF'
 cd /data/claude-home || exit 1
 find . -type f -print0 | sort -z | xargs -0 sha256sum
 find . -exec stat -c '%n %u:%g %a %F' {} + | sort
 find . -type l | sort | while IFS= read -r l; do printf '%s -> %s\n' "$l" "$(readlink "$l")"; done
+echo digest-complete
 EOF
+  grep -qE '^[0-9a-f]{64} ' "$1" && [ "$(tail -n 1 "$1")" = digest-complete ]
 }
 # own_files: the files this test wrote as the reader, by content
 own_files() {
@@ -662,22 +669,23 @@ run_50() {
 left_alone() {
   local label=$1 text=$2
   shift 2
-  tree_digest "$EVIDENCE/tree-before.txt"
+  tree_digest "$EVIDENCE/tree-before.txt" || { echo "$label: could not read claude-home before the run"; return 1; }
   run_50 "left alone: $label" "$@" || { echo "$label: exited non-zero: $OUT"; return 1; }
   grep -qF -- "$text" <<<"$OUT" || { echo "$label: the output does not say \"$text\": $OUT"; return 1; }
-  tree_digest "$EVIDENCE/tree-after.txt"
+  tree_digest "$EVIDENCE/tree-after.txt" || { echo "$label: could not read claude-home after the run"; return 1; }
   cmp -s "$EVIDENCE/tree-before.txt" "$EVIDENCE/tree-after.txt" \
     || { echo "$label: claude-home changed (compare tree-before.txt and tree-after.txt in $EVIDENCE)"; return 1; }
   in_ct test -e /data/lifeos-update && { echo "$label: an update started"; return 1; }
   return 0
 }
 # start_with_yes: recreate the container on the same volume with the yes, and wait until the start-up scripts are done.
+# The wait is 60 minutes: longer than the time limits inside 50-lifeos.sh added up, so a slow machine does not fail here.
 # BUSY_RC is what the lifeos command exited with when it was asked once during the update; empty when it was not asked.
 start_with_yes() {
   export LIFEOS_ACCEPT_RESPONSIBILITY=yes
   BUSY_RC=
   start_up --force-recreate || return 1
-  for _ in $(seq 1 600); do
+  for _ in $(seq 1 1200); do
     init_done && break
     if [ -z "$BUSY_RC" ] && grep -q 'updating LifeOS' <<<"$(docker logs "$PROJECT" 2>&1)" && as_agent true 2>/dev/null; then
       as_agent 'timeout 20 lifeos </dev/null' >"$EVIDENCE/lifeos-while-updating.txt" 2>&1
@@ -741,11 +749,11 @@ EOF
   as_agent 'cp -p ~/lct-setup.json ~/.claude/.lifeos-setup.json && rm ~/lct-setup.json'
   echo "boot-test: $name: left alone in 4 of 4 cases"
 
-  launcher=$(in_ct sha256sum /usr/local/bin/lifeos)
-  tree_digest "$EVIDENCE/tree-before.txt"
+  launcher=$(in_ct sha256sum /usr/local/bin/lifeos) && tree_digest "$EVIDENCE/tree-before.txt" \
+    || { bad "$name" "put back: could not read the lifeos command or claude-home before the run"; return; }
   run_50 "put back" /custom-cont-init.d LIFEOS_ACCEPT_RESPONSIBILITY=yes LIFEOS_UPDATE_TEST_FAIL=chain
   rc=$?
-  tree_digest "$EVIDENCE/tree-after.txt"
+  tree_digest "$EVIDENCE/tree-after.txt" || { bad "$name" "put back: could not read claude-home after the run"; return; }
   [ "$rc" -ne 0 ] && [ "$(upd_status)" = rolled_back ] && grep -q 'test failure after the update chain' <<<"$OUT" \
     || { bad "$name" "put back: exit $rc, result \"$(upd_status)\", expected a failure after the chain and rolled_back: $OUT"; return; }
   [ "$(core_version)" = "$UPD_OLD_VERSION" ] || { bad "$name" "put back: LifeOS is $(core_version), not $UPD_OLD_VERSION"; return; }
@@ -756,7 +764,7 @@ EOF
 
   own=$(own_files) || { bad "$name" "the reader's own files are gone before the update"; return; }
   n=$(upd_backups)
-  start_with_yes || { bad "$name" "update: no ssh login, or the start-up scripts did not finish within 30 minutes"; return; }
+  start_with_yes || { bad "$name" "update: no ssh login, or the start-up scripts did not finish within 60 minutes"; return; }
   log=$(docker logs "$PROJECT" 2>&1)
   printf '== update at a start\n%s\n' "$log" >>"$EVIDENCE/lifeos-update.log"
   [ "$(core_version)" = "$pin" ] && [ "$(upd_status)" = updated ] && grep -q '\[custom-init\] 50-lifeos.sh: exited 0' <<<"$log" \
