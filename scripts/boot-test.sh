@@ -21,6 +21,8 @@
 #                     the container four times) cc-unlocked-refused sibling-closed (starts a throwaway container on the
 #                     same network) login-caps listeners second-start-same-state (with --twice; reported by it)
 #                     lifeos-placed (needs LIFEOS_ACCEPT_RESPONSIBILITY=yes and network)
+#                     lifeos-update (an older LifeOS on the volume: left alone, put back, updated. On its own; needs
+#                     LIFEOS_ACCEPT_RESPONSIBILITY=yes, network, about 15 GB of free disk and some 15 minutes)
 #                     imap-addon (docs/ADD-ONS.md: needs LIFEOS_ACCEPT_RESPONSIBILITY=yes and network; starts a
 #                     throwaway GreenMail on the test network) commonbook-addon (needs --features commonbook and
 #                     network; builds and starts a throwaway Commonbook on the test network, indexes public GitHub
@@ -49,7 +51,7 @@ while [ $# -gt 0 ]; do
     --kill-sshd) KILL_SSHD=1; shift ;;
     --stub-lifeos) STUB=1; shift ;;
     --assert) ASSERTS+=("$2"); shift 2 ;;
-    -h | --help) sed -n '2,29p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,31p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -61,6 +63,17 @@ esac
 
 command -v docker >/dev/null || { echo "boot-test: docker is not installed" >&2; exit 2; }
 docker compose version >/dev/null || { echo "boot-test: the docker compose plugin is missing" >&2; exit 2; }
+
+# lifeos-update is checked before anything is created
+case " ${ASSERTS[*]} " in
+  *" lifeos-update "*)
+    [ "${#ASSERTS[@]}" -eq 1 ] || { echo "boot-test: run --assert lifeos-update on its own" >&2; exit 2; }
+    [ "${LIFEOS_ACCEPT_RESPONSIBILITY:-}" = yes ] \
+      || { echo "boot-test: lifeos-update installs LifeOS; run it with LIFEOS_ACCEPT_RESPONSIBILITY=yes" >&2; exit 2; }
+    # the first start must leave the volume without LifeOS; the assert starts the container again with the yes
+    LIFEOS_ACCEPT_RESPONSIBILITY=
+    ;;
+esac
 
 RUN_ID=$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
 PROJECT=lct-$RUN_ID
@@ -80,6 +93,8 @@ export AGENT_FEATURES=$FEATURES
 export AUTHORIZED_KEYS_FILE=$WORK/authorized_keys
 export GIT_SAFE_DIRECTORIES=/srv/test-a,/srv/test-b
 export LIFEOS_ACCEPT_RESPONSIBILITY=${LIFEOS_ACCEPT_RESPONSIBILITY:-}
+# empty: the pinned version, whatever a local .env says
+export LIFEOS_VERSION=
 # Set here, so a value in a local .env cannot change what the asserts expect without the test knowing.
 export NO_NEW_PRIVILEGES=${NO_NEW_PRIVILEGES:-true}
 # Empty, whatever a local .env says: the start must install Claude Code from the lock.
@@ -90,7 +105,9 @@ case $NO_NEW_PRIVILEGES in
 esac
 PORT=0
 
-compose() { docker compose -p "$PROJECT" "$@"; }
+# Only the compose file of this repository: without -f, Docker Compose also reads a docker-compose.override.yml, and
+# one that names an existing volume makes the throwaway copy start on it and write into it (measured).
+compose() { docker compose -f "$ROOT/docker-compose.yml" -p "$PROJECT" "$@"; }
 # What the add-on asserts start next to the container, on its network; removed before the network goes.
 EXTRA_CONTAINERS=()
 CB_PROJECT=
@@ -605,6 +622,171 @@ assert_lifeos_placed() {
   pass "$name"
 }
 
+# lifeos-update (ISC-131 to 134): what 50-lifeos.sh does with a LifeOS that is already on the volume. Needs
+# LIFEOS_ACCEPT_RESPONSIBILITY=yes in the environment of the boot test, network, about 15 GB of free disk and some
+# 15 minutes, and runs on its own. The first start gets no yes, so the volume starts without LifeOS. Then:
+#   first run   the release in UPD_OLD_* is placed with the repository's own script and a pin file that names it, and
+#               LifeOS's InstallAll finishes the first run. The components and services that want systemd are left out:
+#               with them the first run stays "installing" here, and such an install is never updated.
+#   left alone  no yes; a LifeOS equal to the pin; a LifeOS newer than the pin; a first run that has not finished
+#   put back    a forced failure after the update chain: every file of claude-home is as it was before
+#   update      a real container start with the yes: the pinned release, the reader's own files unchanged
+#   next start  no second update
+# The old release is fixed here: its archive and installer digests are the ones this repository pinned for it.
+UPD_OLD_VERSION=10.0.215.1
+UPD_OLD_COMMIT=8eccb301b70ecc8b43a6f5c128a493f813717e89
+UPD_OLD_INSTALLER_SHA256=29d18729bf4db50bbc979109e6426c017fa3937bf10a567cc09c55df20adc015
+UPD_OLD_ARCHIVE_SHA256=837d3bfe25f526e1d37a53333eafec59815bd35a723895d3df494071806e4beb
+# tree_digest FILE: every file, folder and link under claude-home, with content, owner, mode and link target. Fails when
+# it could not read them, so that two failed digests never count as equal.
+tree_digest() {
+  docker exec -i "$PROJECT" sh >"$1" 2>&1 <<'EOF'
+cd /data/claude-home || exit 1
+find . -type f -print0 | sort -z | xargs -0 sha256sum
+find . -exec stat -c '%n %u:%g %a %F' {} + | sort
+find . -type l | sort | while IFS= read -r l; do printf '%s -> %s\n' "$l" "$(readlink "$l")"; done
+echo digest-complete
+EOF
+  grep -qE '^[0-9a-f]{64} ' "$1" && [ "$(tail -n 1 "$1")" = digest-complete ]
+}
+# own_files: the files this test wrote as the reader, by content
+own_files() {
+  as_agent 'cd ~/.claude && sha256sum LIFEOS/USER/lct-own-note.md LIFEOS/USER/CONFIG/PREFERENCES.md .credentials.json'
+}
+core_version() { in_ct cat "/home/$USER_NAME/.claude/LIFEOS/VERSION" 2>/dev/null | tr -d ' \n'; }
+upd_status() { in_ct cat /data/lifeos-update/status.json 2>/dev/null | sed -n 's/.*"result":"\([^"]*\)".*/\1/p'; }
+upd_backups() { in_ct sh -c 'ls /data/lifeos-update/backup/*.tar.gz 2>/dev/null | wc -l' | tr -d ' '; }
+# run_50 LABEL DIR [VAR=VALUE...]: 50-lifeos.sh from DIR, as root like a start does; output in $OUT, its exit status returned
+run_50() {
+  local label=$1 dir=$2 rc
+  shift 2
+  OUT=$(in_ct env "$@" bash "$dir/50-lifeos.sh" 2>&1)
+  rc=$?
+  printf '== %s (exit %s)\n%s\n' "$label" "$rc" "$OUT" >>"$EVIDENCE/lifeos-update.log"
+  return "$rc"
+}
+# left_alone LABEL TEXT DIR [VAR=VALUE...]: that run exits 0, says TEXT, and changes nothing in claude-home
+left_alone() {
+  local label=$1 text=$2
+  shift 2
+  tree_digest "$EVIDENCE/tree-before.txt" || { echo "$label: could not read claude-home before the run"; return 1; }
+  run_50 "left alone: $label" "$@" || { echo "$label: exited non-zero: $OUT"; return 1; }
+  grep -qF -- "$text" <<<"$OUT" || { echo "$label: the output does not say \"$text\": $OUT"; return 1; }
+  tree_digest "$EVIDENCE/tree-after.txt" || { echo "$label: could not read claude-home after the run"; return 1; }
+  cmp -s "$EVIDENCE/tree-before.txt" "$EVIDENCE/tree-after.txt" \
+    || { echo "$label: claude-home changed (compare tree-before.txt and tree-after.txt in $EVIDENCE)"; return 1; }
+  in_ct test -e /data/lifeos-update && { echo "$label: an update started"; return 1; }
+  return 0
+}
+# start_with_yes: recreate the container on the same volume with the yes, and wait until the start-up scripts are done.
+# The wait is 60 minutes: longer than the time limits inside 50-lifeos.sh added up, so a slow machine does not fail here.
+# BUSY_RC is what the lifeos command exited with when it was asked once during the update; empty when it was not asked.
+start_with_yes() {
+  export LIFEOS_ACCEPT_RESPONSIBILITY=yes
+  BUSY_RC=
+  start_up --force-recreate || return 1
+  for _ in $(seq 1 1200); do
+    init_done && break
+    if [ -z "$BUSY_RC" ] && grep -q 'updating LifeOS' <<<"$(docker logs "$PROJECT" 2>&1)" && as_agent true 2>/dev/null; then
+      as_agent 'timeout 20 lifeos </dev/null' >"$EVIDENCE/lifeos-while-updating.txt" 2>&1
+      BUSY_RC=$?
+    fi
+    sleep 3
+  done
+  init_done && as_agent true
+}
+assert_lifeos_update() {
+  local name=lifeos-update pin old=/tmp/lct-old newer=/tmp/lct-newer out rc launcher before own log n
+  pin=$(pin_val LIFEOS_PIN_VERSION)
+  [ "$pin" != "$UPD_OLD_VERSION" ] || { bad "$name" "the pin is $pin itself, so there is nothing to update from"; return; }
+  in_ct test -e "/home/$USER_NAME/.claude/skills/LifeOS" && { bad "$name" "LifeOS is already on the volume"; return; }
+  : >"$EVIDENCE/lifeos-update.log"
+
+  # two copies of the scripts: one pins the old release, one a release older than that (so the old one is "newer")
+  in_ct sh -c "cp -a /custom-cont-init.d $old && sed -i \
+    -e 's/^LIFEOS_PIN_VERSION=.*/LIFEOS_PIN_VERSION=$UPD_OLD_VERSION/' \
+    -e 's/^LIFEOS_PIN_COMMIT=.*/LIFEOS_PIN_COMMIT=$UPD_OLD_COMMIT/' \
+    -e 's/^LIFEOS_PIN_INSTALLER_SHA256=.*/LIFEOS_PIN_INSTALLER_SHA256=$UPD_OLD_INSTALLER_SHA256/' \
+    -e 's/^LIFEOS_PIN_ARCHIVE_SHA256=.*/LIFEOS_PIN_ARCHIVE_SHA256=$UPD_OLD_ARCHIVE_SHA256/' $old/.lifeos/pins \
+    && cp -a $old $newer && sed -i 's/^LIFEOS_PIN_VERSION=.*/LIFEOS_PIN_VERSION=1.0.0/' $newer/.lifeos/pins" \
+    || { bad "$name" "could not make the copies of the scripts"; return; }
+  run_50 "place $UPD_OLD_VERSION" "$old" LIFEOS_ACCEPT_RESPONSIBILITY=yes LIFEOS_VERSION="$UPD_OLD_VERSION" \
+    || { bad "$name" "could not place LifeOS $UPD_OLD_VERSION: $OUT"; return; }
+  out=$(as_agent 'timeout 900 bun ~/.claude/skills/LifeOS/Tools/InstallAll.ts --yes --json --config-root ~/.claude \
+    --components tooltips,spinnerverbs,agents,commands,workflows --decline-services pulse,pulse-menubar,modelsync' 2>&1)
+  rc=$?
+  printf '== first run (exit %s)\n%s\n' "$rc" "$out" >>"$EVIDENCE/lifeos-update.log"
+  [ "$rc" -eq 0 ] && as_agent 'grep -Eq "\"status\": *\"complete\"" ~/.claude/.lifeos-setup.json' \
+    || { bad "$name" "the first run of LifeOS $UPD_OLD_VERSION did not finish (exit $rc, see $EVIDENCE/lifeos-update.log)"; return; }
+  # what a reader has: own files, a stand-in for the login, and LifeOS's own statusline script in settings.json
+  docker exec -i "$PROJECT" s6-setuidgid "$USER_NAME" env HOME="/home/$USER_NAME" PATH=/usr/local/bin:/usr/bin:/bin bash <<'EOF' \
+    || { bad "$name" "could not write the reader's own files"; return; }
+set -e
+cd ~/.claude
+echo 'my own note' >LIFEOS/USER/lct-own-note.md
+echo '- my own preference' >>LIFEOS/USER/CONFIG/PREFERENCES.md
+(umask 077 && echo '{"stand-in":true}' >.credentials.json)
+cat >/tmp/lct-statusline.ts <<'TS'
+import { readFileSync, writeFileSync } from "node:fs";
+const f = `${process.env.HOME}/.claude/settings.json`;
+const j = JSON.parse(readFileSync(f, "utf8"));
+j.statusLine = { type: "command", command: "$HOME/.claude/LIFEOS/LIFEOS_StatusLine.sh" };
+writeFileSync(f, JSON.stringify(j, null, 2) + "\n");
+TS
+bun /tmp/lct-statusline.ts
+grep -qF '$HOME/.claude/LIFEOS/LIFEOS_StatusLine.sh' settings.json
+EOF
+
+  out=$(left_alone "no yes" 'LIFEOS_ACCEPT_RESPONSIBILITY is not yes' /custom-cont-init.d LIFEOS_ACCEPT_RESPONSIBILITY=) \
+    || { bad "$name" "left alone, $out"; return; }
+  out=$(left_alone "equal to the pin" '(the pinned release), left alone' "$old" LIFEOS_ACCEPT_RESPONSIBILITY=yes) \
+    || { bad "$name" "left alone, $out"; return; }
+  out=$(left_alone "newer than the pin" 'is newer than the pinned' "$newer" LIFEOS_ACCEPT_RESPONSIBILITY=yes) \
+    || { bad "$name" "left alone, $out"; return; }
+  as_agent 'cp -p ~/.claude/.lifeos-setup.json ~/lct-setup.json && sed -i "s/\"complete\"/\"installing\"/" ~/.claude/.lifeos-setup.json'
+  out=$(left_alone "first run not finished" 'its first run has not finished' /custom-cont-init.d LIFEOS_ACCEPT_RESPONSIBILITY=yes) \
+    || { bad "$name" "left alone, $out"; return; }
+  as_agent 'cp -p ~/lct-setup.json ~/.claude/.lifeos-setup.json && rm ~/lct-setup.json'
+  echo "boot-test: $name: left alone in 4 of 4 cases"
+
+  launcher=$(in_ct sha256sum /usr/local/bin/lifeos) && tree_digest "$EVIDENCE/tree-before.txt" \
+    || { bad "$name" "put back: could not read the lifeos command or claude-home before the run"; return; }
+  run_50 "put back" /custom-cont-init.d LIFEOS_ACCEPT_RESPONSIBILITY=yes LIFEOS_UPDATE_TEST_FAIL=chain
+  rc=$?
+  tree_digest "$EVIDENCE/tree-after.txt" || { bad "$name" "put back: could not read claude-home after the run"; return; }
+  [ "$rc" -ne 0 ] && [ "$(upd_status)" = rolled_back ] && grep -q 'test failure after the update chain' <<<"$OUT" \
+    || { bad "$name" "put back: exit $rc, result \"$(upd_status)\", expected a failure after the chain and rolled_back: $OUT"; return; }
+  [ "$(core_version)" = "$UPD_OLD_VERSION" ] || { bad "$name" "put back: LifeOS is $(core_version), not $UPD_OLD_VERSION"; return; }
+  diff -u "$EVIDENCE/tree-before.txt" "$EVIDENCE/tree-after.txt" >"$EVIDENCE/tree.diff" \
+    || { bad "$name" "put back: claude-home differs from before the update, see $EVIDENCE/tree.diff"; return; }
+  [ "$(in_ct sha256sum /usr/local/bin/lifeos)" = "$launcher" ] || { bad "$name" "put back: the lifeos command did not come back"; return; }
+  echo "boot-test: $name: put back, $(grep -cE '^[0-9a-f]{64} ' "$EVIDENCE/tree-after.txt") files equal"
+
+  own=$(own_files) || { bad "$name" "the reader's own files are gone before the update"; return; }
+  n=$(upd_backups)
+  start_with_yes || { bad "$name" "update: no ssh login, or the start-up scripts did not finish within 60 minutes"; return; }
+  log=$(docker logs "$PROJECT" 2>&1)
+  printf '== update at a start\n%s\n' "$log" >>"$EVIDENCE/lifeos-update.log"
+  [ "$(core_version)" = "$pin" ] && [ "$(upd_status)" = updated ] && grep -q '\[custom-init\] 50-lifeos.sh: exited 0' <<<"$log" \
+    || { bad "$name" "update: LifeOS is $(core_version), result \"$(upd_status)\", expected $pin and updated (see $EVIDENCE/lifeos-update.log)"; return; }
+  [ "$(upd_backups)" -eq $((n + 1)) ] || { bad "$name" "update: $(upd_backups) backups, expected $((n + 1))"; return; }
+  [ "$(in_ct stat -c '%U %a' /data/lifeos-update/backup)" = "$USER_NAME 700" ] || { bad "$name" "update: others can read the backup folder"; return; }
+  [ "$BUSY_RC" = 75 ] || { bad "$name" "update: while it ran, the lifeos command exited \"$BUSY_RC\", not 75"; return; }
+  [ "$(in_ct sha256sum /usr/local/bin/lifeos)" = "$launcher" ] || { bad "$name" "update: the lifeos command did not come back"; return; }
+  [ "$(own_files)" = "$own" ] || { bad "$name" "update: a file of the reader changed: $(own_files)"; return; }
+  # shellcheck disable=SC2016 # settings.json holds the literal text $HOME
+  as_agent 'grep -qF "\$HOME/.claude/statusline-wrapper.sh" ~/.claude/settings.json && test -x ~/.claude/statusline-wrapper.sh' \
+    || { bad "$name" "update: statusLine does not point at the wrapper"; return; }
+  echo "boot-test: $name: updated at a start, $(in_ct sed -n 's/.*"duration_s":\([0-9]*\).*/\1/p' /data/lifeos-update/status.json) s"
+
+  before=$(in_ct sha256sum /data/lifeos-update/status.json)
+  start_with_yes || { bad "$name" "next start: no ssh login, or the start-up scripts did not finish"; return; }
+  grep -q "LifeOS $pin is already in" <<<"$(docker logs "$PROJECT" 2>&1)" \
+    && [ "$(in_ct sha256sum /data/lifeos-update/status.json)" = "$before" ] && [ "$(upd_backups)" -eq $((n + 1)) ] \
+    || { bad "$name" "next start: LifeOS was not left alone"; return; }
+  pass "$name ($UPD_OLD_VERSION -> $pin: left alone, put back, updated, not updated again)"
+}
+
 # cc-unlocked-refused (ISC-117): a CLAUDE_CODE_VERSION that is not in the lock, without CLAUDE_CODE_ALLOW_UNLOCKED=yes,
 # is refused: the script exits non-zero and says why, npm does not run, and the locked install stays. The version is a
 # real published one (npm registry, 2026-12-13), so an install that was not refused would succeed and change the record.
@@ -1088,6 +1270,7 @@ assert_one() {
     login-caps) assert_login_caps ;;
     listeners) assert_listeners ;;
     lifeos-placed) assert_lifeos_placed ;;
+    lifeos-update) assert_lifeos_update ;;
     imap-addon) assert_imap_addon ;;
     commonbook-addon) assert_commonbook_addon ;;
     # measured and reported by the --twice step above; here only a reminder when --twice is missing
