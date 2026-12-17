@@ -211,6 +211,18 @@ bash scripts/boot-test.sh --features dashboard --stub-lifeos --assert sshd-restr
 `net-closed` needs the dashboard feature: without something listening on `127.0.0.1:31337` it cannot show that the
 port is not published, and it fails on purpose.
 
+The update of LifeOS ([Updating LifeOS](#updating-lifeos)) has its own check, which runs on its own:
+
+```sh
+LIFEOS_ACCEPT_RESPONSIBILITY=yes bash scripts/boot-test.sh --assert lifeos-update
+```
+
+It installs LifeOS 10.0.215.1 in the throwaway copy and checks four things: an install that must be left alone is not
+touched, a failed update puts every file back, an update at a start reaches the pinned version and keeps the reader's
+own files, and the next start does not update again. It passed on Linux amd64 on 2026-12-16 in 15 minutes. It needs
+network and about 15 GB of free disk, and the `yes` means you accept the LifeOS install terms for that copy. CI does
+not run it. On arm64 and on a Mac it is **not tested**.
+
 ## What stays and what goes
 
 `docker compose up -d --force-recreate` and `docker compose down` followed by `up` make a new container. What
@@ -250,7 +262,8 @@ when yours is newer (you updated it over ssh), when the first run has not finish
 Until it ends, `lifeos` over ssh answers that an update is running. The result is in
 `/data/lifeos-update/status.json` (`updated`, `rolled_back` or `failed`), with the logs in
 `/data/lifeos-update/log/`. Measured on Linux amd64, from LifeOS 10.0.215.1 to 10.0.311.1, with an 8 GB
-`~/.claude`: about nine minutes, most of it the backup. On a Mac it is **not tested**.
+`~/.claude`: about nine minutes, most of it the backup. The boot test's `lifeos-update` repeats this update on a
+fresh install ([Check your setup](#10-check-your-setup)). On a Mac it is **not tested**.
 
 **Who moves the pin.** A weekly workflow (`.github/workflows/lifeos-pin.yml`) fails when LifeOS has a newer
 release than the pin; it changes nothing. `bash scripts/update-pin.sh` then writes the new pin, after checking the
