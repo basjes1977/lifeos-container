@@ -44,10 +44,12 @@ if [ "$(apk info -e -v rex 2>/dev/null)" != "rex-$REX_VERSION" ]; then
       die "checksum of the rex download does not match the pinned value; not installing it"
     fi
   fi
+  # Its one dependency comes from the Alpine repositories first, with apk's normal signature check.
+  ensure_pkgs linux-pam || die "linux-pam, which rex needs, was not installed"
   # --allow-untrusted: the file was just checked against the pinned sha256 above, which names this exact package;
   # the vendor's signing key is not installed, so apk would otherwise refuse a package from outside its repositories.
-  # Its one dependency (linux-pam) comes from the Alpine repositories, signed as usual.
-  apk add --no-cache --allow-untrusted "$REX_APK" || die "apk could not install rex $REX_VERSION"
+  # --no-network: the flag covers the whole transaction, so apk may fetch nothing while it is set.
+  apk add --no-network --allow-untrusted "$REX_APK" || die "apk could not install rex $REX_VERSION"
   # packages of earlier pins
   find "$LC_BIN_CACHE" -maxdepth 1 -type f -name 'rex-*.apk' ! -name "rex-$REX_VERSION-$ARCH.apk" -delete
 fi

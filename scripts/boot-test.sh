@@ -409,6 +409,14 @@ forwards_closed() {
     *"remote port forwarding failed"*) [ "$rc" -ne 0 ] || { echo "ssh exited 0 after a refused remote forward"; return 1; } ;;
     *) echo "the remote forward failed without sshd refusing it (exit $rc): $out"; return 1 ;;
   esac
+  # a remote Unix-socket forward: refused with and without the feature rex (which allows only the local direction)
+  out=$(ssh "${SSH_COMMON[@]}" -o ExitOnForwardFailure=yes -p "$PORT" -R "/tmp/lct-remote-$RUN_ID.sock:127.0.0.1:22" \
+    "$USER_NAME@127.0.0.1" 'echo lct-remote-forward-open' 2>&1)
+  case $out in
+    *lct-remote-forward-open*) echo "a remote Unix-socket forward was accepted"; return 1 ;;
+    *"remote port forwarding failed"*) ;;
+    *) echo "the remote Unix-socket forward failed without sshd refusing it: $out"; return 1 ;;
+  esac
 }
 # wait_dashboard: true once something listens on 127.0.0.1:31337 in the container (the stand-in from --stub-lifeos)
 wait_dashboard() {
@@ -1234,13 +1242,17 @@ assert_one() {
       out=$(as_agent 'set -e; d=$(mktemp -d); ssh-keygen -q -t ed25519 -N "" -f "$d/k"
         printf "Host lct.example.org\n  HostName 127.0.0.1\n  Port 22\n  User %s\n  IdentityFile %s/k\n  IdentitiesOnly yes\n  StrictHostKeyChecking no\n  UserKnownHostsFile /dev/null\n  LogLevel ERROR\n" "$USER" "$d" >"$HOME/.ssh/config"
         chmod 600 "$HOME/.ssh/config"
-        cp "$HOME/.ssh/authorized_keys" "$d/keys.before"; trap "cat \"$d/keys.before\" >\"$HOME/.ssh/authorized_keys\"; rm -f \"$HOME/.ssh/config\"; rex kill lct-probe >/dev/null 2>&1" EXIT
+        cp "$HOME/.ssh/authorized_keys" "$d/keys.before"; trap "cat \"$d/keys.before\" >\"$HOME/.ssh/authorized_keys\"; rm -f \"$HOME/.ssh/config\"; rex kill lct-probe >/dev/null 2>&1; rm -rf \"$d\"" EXIT
         cat "$d/k.pub" >>"$HOME/.ssh/authorized_keys"
         rex new lct-probe -- sleep 60 >/dev/null
+        rex --timeout 30s -S ssh://lct.example.org whoami
         rex --timeout 30s -S ssh://lct.example.org ls' 2>&1)
+      # whoami names the way in, so a client that quietly used the local socket instead of ssh fails here
+      printf '%s\n' "$out" | grep -q '^endpoint: ssh://' || { bad "$name" "the Rex client did not go over ssh: $out"; return; }
       printf '%s\n' "$out" | grep -q '^lct-probe' && pass "$name" || bad "$name" "a Rex client over ssh did not list the session: $out"
       ;;
     rex-local)
+      [ "$FEATURES" = rex ] || { bad "$name" "run with --features rex and nothing else (other features add listeners)"; return; }
       out=$(as_agent 'REX_AUTOSTART=0 rex server status' | grep '^listener:')
       [ -n "$out" ] || { bad "$name" "rex server status names no listener"; return; }
       printf '%s\n' "$out" | grep -qv '(unix' && { bad "$name" "a listener that is not a Unix socket: $out"; return; }

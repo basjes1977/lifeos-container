@@ -174,8 +174,10 @@ forwards are allowed and `PermitOpen` becomes `any`, which means a login can als
 container reaches (without the feature only the dashboard port is allowed; see
 [docs/WHAT-IS-NOT-SAFE.md](docs/WHAT-IS-NOT-SAFE.md)). In Rex for Mac choose **Add Remote Host…** and enter
 `ssh://agent@127.0.0.1:2222` (2222 is the default `SSH_PORT`); from a shell the same is
-`rex -S ssh://agent@127.0.0.1:2222 ls` (address form and menu name from the Rex docs, Remote Access). Rex for iPhone and iPad logs in with a key of its own (Settings >
-Remote Hosts > SSH Key, per the Rex docs), so its public key has to be in `authorized_keys` too, and the phone has
+`rex -S ssh://agent@127.0.0.1:2222 ls` (address form and menu name from the Rex docs, Remote Access; the command is
+**not tested** in this form, the boot test uses an ssh config alias). Every ssh login carries `REX_AUTOSTART=0`,
+so a `rex` command that arrives while the server restarts (a 5 second gap) fails instead of starting a second server. Rex for iPhone and iPad logs in with a key of its own (Settings >
+Remote Hosts > SSH Key, per the Rex docs' iOS Settings reference; not verified in the app), so its public key has to be in `authorized_keys` too, and the phone has
 to reach the ssh port, which this repository publishes on `127.0.0.1` only. Measured on Linux amd64 with the boot
 test (`rex-arch`, `rex-one`, `rex-local`, `rex-ssh`): the pinned version installs, one server runs as the agent
 user, nothing beyond sshd listens on TCP or UDP, and a Rex command-line client inside the

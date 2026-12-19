@@ -179,11 +179,13 @@ port 22.
 
 Without features, sshd allows one forward: the local tunnel to the dashboard port. A Rex client reaches the Rex
 server through a local forward to the server's Unix socket, and sshd refuses that forward while `PermitOpen` names
-a TCP destination (both measured with the boot test `rex-ssh`). So with `rex` in `AGENT_FEATURES`, sshd runs with
+a TCP destination (both refusals measured by hand in a test container, from ssh's debug log; the boot test
+`rex-ssh` covers only the working case). So with `rex` in `AGENT_FEATURES`, sshd runs with
 `AllowStreamLocalForwarding local` and `PermitOpen any`: whoever holds a login key can forward from their own
 machine to any Unix socket the agent user can open and to any TCP address the container reaches. A shell over the
 same login could already open those connections; the forward makes them reachable from programs on the client.
-Remote forwards, agent forwarding and X11 stay off. The server this repository starts has no network listener, but Rex can also serve over Tailscale or
+Remote forwards, agent forwarding and X11 stay off. The wider rules follow the feature name, not the install: if
+the Rex package fails to install, sshd still runs with them. The server this repository starts has no network listener, but Rex can also serve over Tailscale or
 plain TCP, and the agent user can start it that way; Rex's device policy, which could forbid that, is not in the
 pinned release (`rex server device-policy` is an unknown command in 1.0.1). Rex is closed-source software
 that this repository installs as root from a pinned, checksummed package: its install scripts were read for the
