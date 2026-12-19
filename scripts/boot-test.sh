@@ -7,12 +7,13 @@
 #   bash scripts/boot-test.sh [--user NAME] [--features LIST|none|all] [--twice] [--recreate]
 #                             [--break-cc-install] [--kill-sshd] [--stub-lifeos] [--assert NAME]...
 #
-# --features all    = mux,dashboard,statusline,git,commonbook (sudo stays off unless you list it)
+# --features all    = mux,dashboard,statusline,git,commonbook (sudo and rex stay off unless you list them)
 # --twice           = restart the same container once (a second start), then compare the state
 # --recreate        = recreate the container on the same volume
 # --stub-lifeos     = put stand-in files where Pulse and the statusline refresher would be, so the start, guard and
 #                     user of the loops can be tested without a LifeOS install. The real Pulse is not tested by it.
 # --assert NAMES    = scripts-exit0 sshd-nopass symlinks lifeos bun bun-arch cc-arch mux-arch no-extras mux-one
+#                     rex-arch rex-one rex-local (all three need --features rex, and network for the package)
 #                     sshd-listen no-screen-log dash-loopback refresher loops sudo-default safe-dir user-marker
 #                     no-symlink-follow (breaks the container on purpose: give it last, or on its own)
 #                     caps no-new-privs limits (also runs scripts-exit0) health (stops sshd for a while and
@@ -1146,7 +1147,7 @@ EOF
 }
 
 assert_one() {
-  local name=$1 want_arch out
+  local name=$1 want_arch out want
   want_arch=$(in_ct uname -m)
   case $name in
     scripts-exit0)
@@ -1194,7 +1195,7 @@ assert_one() {
       ;;
     mux-arch) as_agent 'herdr --version' >/dev/null && pass "$name ($want_arch)" || bad "$name" "herdr does not run on $want_arch" ;;
     no-extras)
-      out=$(in_ct sh -c "ps -eo args | grep -E '[h]erdr|[p]ulse.ts|[R]efresh.ts|[s]tatusline-refresh|[l]ifeos-loop:' | grep -v 'lifeos-loop:sshd'")
+      out=$(in_ct sh -c "ps -eo args | grep -E '[h]erdr|[r]ex server|[p]ulse.ts|[R]efresh.ts|[s]tatusline-refresh|[l]ifeos-loop:' | grep -v 'lifeos-loop:sshd'")
       [ -z "$out" ] && pass "$name" || bad "$name" "optional processes running: $out"
       ;;
     mux-one)
@@ -1202,6 +1203,31 @@ assert_one() {
       [ "$(printf '%s\n' "$out" | grep -c .)" -eq 1 ] || { bad "$name" "expected one herdr server, got: $out"; return; }
       printf '%s' "$out" | grep -q '^root' && { bad "$name" "the herdr server runs as root"; return; }
       pass "$name"
+      ;;
+    rex-arch)
+      # the pinned version, read from the script itself, without the package release suffix
+      want=$(sed -n 's/^REX_VERSION=\([0-9.]*\).*/\1/p' "$ROOT/init/66-rex.sh")
+      out=$(as_agent 'REX_AUTOSTART=0 rex version' | sed -n 's/^rex //p')
+      [ -n "$want" ] && [ "$out" = "$want" ] && pass "$name ($want_arch, rex $out)" || bad "$name" "rex version is \"$out\", the pin is \"$want\""
+      ;;
+    rex-one)
+      # the server needs a moment after its loop starts
+      for _ in 1 2 3 4 5 6 7 8 9 10; do
+        as_agent 'REX_AUTOSTART=0 rex ls' >/dev/null 2>&1 && break
+        sleep 1
+      done
+      as_agent 'REX_AUTOSTART=0 rex ls' >/dev/null || { bad "$name" "rex ls over ssh as the agent user fails"; return; }
+      out=$(in_ct sh -c "ps -eo user,args | grep '[r]ex server run' | grep -v 'lifeos-loop:'")
+      [ "$(printf '%s\n' "$out" | grep -c .)" -eq 1 ] || { bad "$name" "expected one rex server, got: $out"; return; }
+      printf '%s' "$out" | grep -q '^root' && { bad "$name" "the rex server runs as root"; return; }
+      pass "$name"
+      ;;
+    rex-local)
+      out=$(as_agent 'REX_AUTOSTART=0 rex server status' | grep '^listener:')
+      [ -n "$out" ] || { bad "$name" "rex server status names no listener"; return; }
+      printf '%s\n' "$out" | grep -qv '(unix' && { bad "$name" "a listener that is not a Unix socket: $out"; return; }
+      out=$(in_ct sh -c "netstat -ltnp 2>/dev/null | grep '/rex' || true")
+      [ -z "$out" ] && pass "$name" || bad "$name" "rex listens on TCP: $out"
       ;;
     no-screen-log)
       out=$(in_ct sh -c "find / -xdev -type f \( -name 'herdr*.log' -o -name '*screen*.log' -o -path '*/lifeos-container/*.log' \) -perm /077 2>/dev/null")

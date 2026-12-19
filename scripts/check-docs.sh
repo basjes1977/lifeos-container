@@ -275,11 +275,23 @@ check_dashboard_ssh_config() {
   echo "ok: the dashboard ssh config block is present, parsed by ssh and labelled"
 }
 
+# rex-feature: INSTALL.md names the rex feature, the address a Rex client adds, and says what was not tested.
+check_rex_feature() {
+  need "$INSTALL"
+  local body
+  body=$(section "$INSTALL" "9. Optional features")
+  [ -n "$body" ] || fail "INSTALL.md has no section '## 9. Optional features'"
+  grep -q '`rex`' <<<"$body" || fail "the optional features do not name `rex`"
+  grep -qF 'ssh://agent@127.0.0.1:2222' <<<"$body" || fail "the rex paragraph does not give the address ssh://agent@127.0.0.1:2222"
+  tr '\n' ' ' <<<"$body" | grep -q 'real Rex client.*not tested' || fail "the rex paragraph does not say what was not tested"
+  echo "ok: INSTALL.md names the rex feature, its address and what was not tested"
+}
+
 run_all() {
   local c rc=0
   for c in colima-start mac-binds delete-warning backup-restore alternatives readme-head readme-problem diagram \
     compat-table install-docs looks-like exfil-warning readme-size security-section support related \
-    dashboard-ssh-config; do
+    dashboard-ssh-config rex-feature; do
     bash "$0" "$c" || rc=1
   done
   return "$rc"
@@ -303,6 +315,7 @@ case "${1:-}" in
   support) check_support ;;
   related) check_related ;;
   dashboard-ssh-config) check_dashboard_ssh_config ;;
+  rex-feature) check_rex_feature ;;
   security-lists | weak) exec bash "$(dirname "$0")/check-security-docs.sh" "$@" ;;
   all) run_all ;;
   *)

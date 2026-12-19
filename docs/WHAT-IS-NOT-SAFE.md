@@ -219,7 +219,7 @@ yourself before you write an allow list, it changes).
 
 **What this repository needs on top of that is not measured.** At start-up the scripts fetch Claude Code from
 `registry.npmjs.org`, Alpine packages from the Alpine mirrors, bun and (with `mux`) the multiplexer from GitHub
-releases, and with `LIFEOS_ACCEPT_RESPONSIBILITY=yes` the LifeOS installer from `raw.githubusercontent.com` and its release from
+releases, with `rex` the Rex package from `pkgs.superlogical.com`, and with `LIFEOS_ACCEPT_RESPONSIBILITY=yes` the LifeOS installer from `raw.githubusercontent.com` and its release from
 `github.com` (redirected to `codeload.github.com`); `ourlifeos.ai` is not needed by our scripts, but LifeOS may use it
 later (see the README).
 Whether each of those downloads honours a proxy variable, which hosts they use in the end, and what LifeOS itself
