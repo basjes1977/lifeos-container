@@ -19,7 +19,8 @@ repository you ran. You will get an answer within a week.
   its `cap_add` list or adds one without a stated reason, turns no-new-privileges off by default, uses host
   networking, or mounts a host `~/.ssh` directory or a private key into the container.
 - An SSH server that accepts a password login, a root login, or a port forward other than the local tunnel to the
-  dashboard (`127.0.0.1:31337`) with the shipped configuration.
+  dashboard (`127.0.0.1:31337`) with the shipped configuration. With the `rex` feature on, local forwards to Unix
+  sockets and to any TCP address are allowed on purpose (INSTALL.md, Optional features); a remote forward is not.
 - A start-up script that reads a private key to build `authorized_keys`.
 - A secret value (a token, a password, a key) that ends up in a script, the compose file, a shell profile, a log, an
   error message or a process argument. Paths to credential files are fine; values are not.

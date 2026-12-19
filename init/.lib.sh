@@ -142,7 +142,7 @@ install_cached_binary() {
   fi
   tmp=$(mktemp -d /tmp/lifeos-container.XXXXXX) || return 1
   log "downloading $name $version"
-  if ! curl -fsSL --proto '=https' --retry 3 --connect-timeout 15 --max-time 300 -o "$tmp/download" "$url"; then
+  if ! curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 15 --max-time 300 -o "$tmp/download" "$url"; then
     warn "download of $name from $url failed"
     rm -rf "$tmp"
     return 1

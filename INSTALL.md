@@ -167,15 +167,20 @@ shows the ssh tunnel to reach it, and an `~/.ssh/config` block that opens it wit
 `rex` installs the [Rex](https://www.superlogical.com/rex) server and runs one personal server as the agent user,
 so a Rex client opens this container's sessions. Rex is proprietary software from Superlogical with its own terms,
 not part of this repository's MIT licence; the package is pinned by version and sha256 in `init/66-rex.sh` and comes
-from `pkgs.superlogical.com`. The server listens on Unix sockets only: the feature opens no port and changes
-nothing in sshd, and a client comes in over the ssh login from step 5. In Rex for Mac choose **Add Remote Host…**
-and enter `ssh://agent@127.0.0.1:2222`; from a shell the same is `rex -S ssh://agent@127.0.0.1:2222 ls` (address
-form and menu name from the Rex docs, Remote Access). Rex for iPhone and iPad logs in with a key of its own (Settings >
+from `pkgs.superlogical.com`. The package also adds a locked system account `rex` and an ssh client setting in
+`/etc/ssh/ssh_config.d`. The server listens on Unix sockets only and the feature opens no port. A client comes in
+over the ssh login from step 5 and forwards to the server's Unix socket, so **the feature widens sshd**: Unix-socket
+forwards are allowed and `PermitOpen` becomes `any`, which means a login can also forward to any TCP address the
+container reaches (without the feature only the dashboard port is allowed; see
+[docs/WHAT-IS-NOT-SAFE.md](docs/WHAT-IS-NOT-SAFE.md)). In Rex for Mac choose **Add Remote Host…** and enter
+`ssh://agent@127.0.0.1:2222` (2222 is the default `SSH_PORT`); from a shell the same is
+`rex -S ssh://agent@127.0.0.1:2222 ls` (address form and menu name from the Rex docs, Remote Access). Rex for iPhone and iPad logs in with a key of its own (Settings >
 Remote Hosts > SSH Key, per the Rex docs), so its public key has to be in `authorized_keys` too, and the phone has
 to reach the ssh port, which this repository publishes on `127.0.0.1` only. Measured on Linux amd64 with the boot
-test (`rex-arch`, `rex-one`, `rex-local`): the pinned version installs, one server runs as the agent user,
-`rex ls` answers over ssh, and nothing listens on TCP. Connecting with a real Rex client (Mac, iPhone or iPad) is
-**not tested**, and neither is arm64. Sessions end when the container is recreated: the agent's home, where Rex
+test (`rex-arch`, `rex-one`, `rex-local`, `rex-ssh`): the pinned version installs, one server runs as the agent
+user, nothing beyond sshd listens on TCP or UDP, and a Rex command-line client inside the
+container lists a session over ssh to the container's own sshd. Connecting with a real Rex client app (Mac, iPhone
+or iPad) is **not tested**, and neither is arm64. Sessions end when the container is recreated: the agent's home, where Rex
 keeps its state, is not on the volume.
 
 After the first run, two add-ons fit this container: mail over IMAP with lifeos-imap, and Commonbook as a client.

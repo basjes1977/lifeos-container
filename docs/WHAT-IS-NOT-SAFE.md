@@ -175,6 +175,20 @@ limited to `127.0.0.1` by `init/20-sshd.sh`, so another container on the same ne
 test's `sibling-closed`: a throwaway container on the same network reached port 22 but not 2222. The ssh server you use is the one on
 port 22.
 
+## The rex feature widens what an ssh login may forward
+
+Without features, sshd allows one forward: the local tunnel to the dashboard port. A Rex client reaches the Rex
+server through a local forward to the server's Unix socket, and sshd refuses that forward while `PermitOpen` names
+a TCP destination (both measured with the boot test `rex-ssh`). So with `rex` in `AGENT_FEATURES`, sshd runs with
+`AllowStreamLocalForwarding local` and `PermitOpen any`: whoever holds a login key can forward from their own
+machine to any Unix socket the agent user can open and to any TCP address the container reaches. A shell over the
+same login could already open those connections; the forward makes them reachable from programs on the client.
+Remote forwards, agent forwarding and X11 stay off. The server this repository starts has no network listener, but Rex can also serve over Tailscale or
+plain TCP, and the agent user can start it that way; Rex's device policy, which could forbid that, is not in the
+pinned release (`rex server device-policy` is an unknown command in 1.0.1). Rex is closed-source software
+that this repository installs as root from a pinned, checksummed package: its install scripts were read for the
+pinned version only.
+
 ## Outgoing traffic is not filtered
 
 Compose puts the container on a network of its own, `<project>_default`, a bridge network created for the project

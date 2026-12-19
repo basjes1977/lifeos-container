@@ -1,14 +1,18 @@
 #!/bin/bash
 # 66-rex.sh - feature "rex": the Rex server (https://www.superlogical.com/rex), one personal server as the agent
 # user, so a Rex client (Mac, iPhone, iPad) opens this container's sessions over the ssh login that already exists:
-# in the client, add the host ssh://<agent user>@<host>:<ssh port>. The server listens on Unix sockets only; this
-# script opens no port and changes nothing in sshd. Rex is proprietary software in its own right (not MIT).
+# in the client, add the host ssh://<agent user>@<host>:<ssh port>. The server listens on Unix sockets only and this
+# script opens no port. 20-sshd.sh widens forwarding for it (a Rex client forwards to the server's Unix socket).
+# Rex is proprietary software in its own right (not MIT). The package also adds a locked system account "rex", an
+# ssh client setting (/etc/ssh/ssh_config.d/50-rex.conf) and OpenRC scripts that nothing here uses; its install
+# scripts run as root, so read them again (apk's .pre-install and .post-*) whenever the pin moves.
 # The package is pinned by version and sha256 per architecture, and fetched by its full URL: the apk repository
 # lists only its newest version, so a version pin there would break at the next release.
 set -u
 # shellcheck source=/dev/null
 . /custom-cont-init.d/.lib.sh
 feature_on rex || exit 0
+[ "$AGENT_USER" != rex ] || die "feature rex: the agent user cannot be called rex, the package has an account of that name"
 detect_arch
 
 REX_VERSION=1.0.1-r0
@@ -32,7 +36,7 @@ if [ "$(apk info -e -v rex 2>/dev/null)" != "rex-$REX_VERSION" ]; then
   if ! rex_apk_ok; then
     log "downloading rex $REX_VERSION"
     rm -f "$REX_APK" "$REX_APK.new"
-    curl -fsSL --proto '=https' --retry 3 --connect-timeout 15 --max-time 300 -o "$REX_APK.new" "$REX_URL" \
+    curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 15 --max-time 300 -o "$REX_APK.new" "$REX_URL" \
       || { rm -f "$REX_APK.new"; die "download of rex from $REX_URL failed"; }
     mv "$REX_APK.new" "$REX_APK"
     if ! rex_apk_ok; then
@@ -44,10 +48,16 @@ if [ "$(apk info -e -v rex 2>/dev/null)" != "rex-$REX_VERSION" ]; then
   # the vendor's signing key is not installed, so apk would otherwise refuse a package from outside its repositories.
   # Its one dependency (linux-pam) comes from the Alpine repositories, signed as usual.
   apk add --no-cache --allow-untrusted "$REX_APK" || die "apk could not install rex $REX_VERSION"
+  # packages of earlier pins
+  find "$LC_BIN_CACHE" -maxdepth 1 -type f -name 'rex-*.apk' ! -name "rex-$REX_VERSION-$ARCH.apk" -delete
 fi
 # the check runs as an unprivileged user and may not start a server of its own
-as_check_user env REX_AUTOSTART=0 timeout 30 /usr/bin/rex version >/dev/null 2>&1 \
-  || die "the installed rex does not start on this machine ($(uname -m))"
+rex_out=$(as_check_user env REX_AUTOSTART=0 timeout 30 /usr/bin/rex version 2>&1) \
+  || die "the installed rex does not start on this machine ($(uname -m)): $rex_out"
+
+# No Rex device policy is written: the pinned release has no such command (`rex server device-policy` is unknown
+# in 1.0.1), so a policy file could not be checked. The server below starts with no network listener; the agent
+# user can start Rex another way, as it can start any program.
 
 # One personal server in the foreground, as the agent user, on Rex's own default Unix socket, so `rex` over ssh as
 # the agent user finds this server and starts no second one. Its log goes to the loop's log (mode 600).

@@ -21,6 +21,14 @@ for t in ed25519 ecdsa rsa; do
     ssh-keygen -q -t "$t" -N '' -f "$KEYDIR/ssh_host_${t}_key" || die "could not create the $t host key"
   fi
 done
+stream_local=no
+permit_open=127.0.0.1:31337
+rex_env=
+if feature_on rex; then
+  stream_local=local
+  permit_open=any
+  rex_env='SetEnv REX_AUTOSTART=0'
+fi
 {
   printf '%s\n' '# written by lifeos-container (20-sshd.sh) at every start'
   printf '%s\n' 'Port 22'
@@ -36,14 +44,22 @@ done
     'AuthorizedKeysFile .ssh/authorized_keys' \
     'UsePAM yes'
   # Forwarding: only the local tunnel to the dashboard (ssh -L ...:127.0.0.1:31337, docs/MAC.md). No remote
-  # forwards, no Unix-socket forwards, no agent or X11 forwarding, no tun device. sftp stays on below: OpenSSH's scp
+  # forwards, no agent or X11 forwarding, no tun device. Unix-socket forwards are off, except with the feature
+  # "rex": a Rex client reaches the Rex server through a local forward to the server's Unix socket (measured: with
+  # "no" the client's connection is reset). sshd refuses that forward while PermitOpen names a TCP destination (measured too),
+  # so with "rex" PermitOpen is "any": a login can then forward to any Unix socket the agent user can open and to any
+  # TCP address the container reaches, which a shell over the same login can do as well. Remote forwards stay off.
+  # REX_AUTOSTART=0 for every ssh login: a client that arrives while the server is restarting waits for the loop's
+  # server instead of starting a second one.
+  # sftp stays on below: OpenSSH's scp
   # uses the sftp protocol by default.
   printf '%s\n' 'AllowTcpForwarding local' \
-    'PermitOpen 127.0.0.1:31337' \
-    'AllowStreamLocalForwarding no' \
+    "PermitOpen $permit_open" \
+    "AllowStreamLocalForwarding $stream_local" \
     'AllowAgentForwarding no' \
     'X11Forwarding no' \
     'PermitTunnel no'
+  [ -n "$rex_env" ] && printf '%s\n' "$rex_env"
   printf 'AllowUsers %s\n' "$AGENT_USER"
   [ -x /usr/lib/ssh/sftp-server ] && printf '%s\n' 'Subsystem sftp /usr/lib/ssh/sftp-server'
 } >"$CFG"

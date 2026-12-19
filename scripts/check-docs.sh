@@ -283,8 +283,9 @@ check_rex_feature() {
   [ -n "$body" ] || fail "INSTALL.md has no section '## 9. Optional features'"
   grep -q '`rex`' <<<"$body" || fail "the optional features do not name `rex`"
   grep -qF 'ssh://agent@127.0.0.1:2222' <<<"$body" || fail "the rex paragraph does not give the address ssh://agent@127.0.0.1:2222"
-  tr '\n' ' ' <<<"$body" | grep -q 'real Rex client.*not tested' || fail "the rex paragraph does not say what was not tested"
-  echo "ok: INSTALL.md names the rex feature, its address and what was not tested"
+  tr '\n' ' ' <<<"$body" | grep -q 'real Rex client app.*not tested' || fail "the rex paragraph does not say what was not tested"
+  tr '\n' ' ' <<<"$body" | grep -q 'widens sshd.*PermitOpen' || fail "the rex paragraph does not say that the feature widens sshd forwarding"
+  echo "ok: INSTALL.md names the rex feature, its address, the wider sshd forwarding and what was not tested"
 }
 
 run_all() {

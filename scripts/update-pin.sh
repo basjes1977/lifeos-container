@@ -16,7 +16,7 @@ die() {
   printf 'update-pin: %s\n' "$*" >&2
   exit 2
 }
-fetch() { curl -fsSL --proto '=https' --retry 3 --connect-timeout 15 --max-time 300 "$@"; }
+fetch() { curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 15 --max-time 300 "$@"; }
 
 [ -r "$PINS" ] || die "$PINS not found; run this from the repository root"
 REPO=$(sed -n 's/^LIFEOS_PIN_REPO=//p' "$PINS" | head -n 1)
