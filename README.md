@@ -180,7 +180,7 @@ This repository runs no telemetry of its own. What leaves the container:
 - **At start-up**, only what is missing is fetched (after a recreate: Claude Code and the Alpine packages; bun and the multiplexer
   come from the cache on the volume when their version and checksum match): the base image from `ghcr.io`, Alpine packages
   from the Alpine mirrors, Claude Code from the npm registry, bun from its GitHub releases, and with the `mux`
-  feature the multiplexer from its GitHub releases.
+  feature the multiplexer from its GitHub releases; with the `rex` feature the Rex package from `pkgs.superlogical.com`.
 - **With `LIFEOS_ACCEPT_RESPONSIBILITY=yes`**, the LifeOS installer from `raw.githubusercontent.com` and the LifeOS release from
   `github.com` (redirected to `codeload.github.com`), both pinned by sha256 in this repository.
 - **What LifeOS itself contacts**, per the LifeOS installer's consent text (10.0.215.1; we read the text and did

@@ -85,7 +85,7 @@ check_unknown_arch() {
   n=$(printf '%s\n' "$out" | grep -c 'unsupported CPU architecture')
   [ "$n" -eq 1 ] || fail "expected one message on the first call, got $n"
   case $out2 in *unsupported*) fail "the message is repeated within one container start" ;; esac
-  for f in 35-bun.sh 40-claude-code.sh 62-mux.sh; do
+  for f in 35-bun.sh 40-claude-code.sh 62-mux.sh 66-rex.sh; do
     grep -q '^detect_arch' "$INIT/$f" || fail "$f picks a binary without detect_arch"
   done
   echo "PASS unknown-arch: one message, no download attempt"

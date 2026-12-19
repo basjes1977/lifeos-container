@@ -7,12 +7,14 @@
 #   bash scripts/boot-test.sh [--user NAME] [--features LIST|none|all] [--twice] [--recreate]
 #                             [--break-cc-install] [--kill-sshd] [--stub-lifeos] [--assert NAME]...
 #
-# --features all    = mux,dashboard,statusline,git,commonbook (sudo stays off unless you list it)
+# --features all    = mux,dashboard,statusline,git,commonbook (sudo and rex stay off unless you list them)
 # --twice           = restart the same container once (a second start), then compare the state
 # --recreate        = recreate the container on the same volume
 # --stub-lifeos     = put stand-in files where Pulse and the statusline refresher would be, so the start, guard and
 #                     user of the loops can be tested without a LifeOS install. The real Pulse is not tested by it.
 # --assert NAMES    = scripts-exit0 sshd-nopass symlinks lifeos bun bun-arch cc-arch mux-arch no-extras mux-one
+#                     rex-arch rex-one rex-local rex-ssh (all four need --features rex, and network for the
+#                     package; rex-ssh is a Rex client inside the container, over ssh to the container itself)
 #                     sshd-listen no-screen-log dash-loopback refresher loops sudo-default safe-dir user-marker
 #                     no-symlink-follow (breaks the container on purpose: give it last, or on its own)
 #                     caps no-new-privs limits (also runs scripts-exit0) health (stops sshd for a while and
@@ -391,7 +393,9 @@ fwd_to() {
 # would show that line; it must be refused by sshd instead. A remote forward must be refused before the command runs.
 forwards_closed() {
   local out rc
-  out=$(fwd_to 22)
+  # with the feature rex, PermitOpen is "any" (init/20-sshd.sh), so a local TCP forward is not refused
+  out=prohibited
+  printf ',%s,' "$FEATURES" | grep -q ',rex,' || out=$(fwd_to 22)
   case $out in
     *SSH-2.0*) echo "a forward to 127.0.0.1:22 reached the ssh server inside the container"; return 1 ;;
     *prohibited*) ;;
@@ -405,6 +409,14 @@ forwards_closed() {
     *"remote port forwarding failed"*) [ "$rc" -ne 0 ] || { echo "ssh exited 0 after a refused remote forward"; return 1; } ;;
     *) echo "the remote forward failed without sshd refusing it (exit $rc): $out"; return 1 ;;
   esac
+  # a remote Unix-socket forward: refused with and without the feature rex (which allows only the local direction)
+  out=$(ssh "${SSH_COMMON[@]}" -o ExitOnForwardFailure=yes -p "$PORT" -R "/tmp/lct-remote-$RUN_ID.sock:127.0.0.1:22" \
+    "$USER_NAME@127.0.0.1" 'echo lct-remote-forward-open' 2>&1)
+  case $out in
+    *lct-remote-forward-open*) echo "a remote Unix-socket forward was accepted"; return 1 ;;
+    *"remote port forwarding failed"*) ;;
+    *) echo "the remote Unix-socket forward failed without sshd refusing it: $out"; return 1 ;;
+  esac
 }
 # wait_dashboard: true once something listens on 127.0.0.1:31337 in the container (the stand-in from --stub-lifeos)
 wait_dashboard() {
@@ -417,10 +429,11 @@ wait_dashboard() {
 
 # sshd-restrict: the options sshd runs with, the one allowed forward, the refused ones, and scp (sftp) both ways.
 assert_sshd_restrict() {
-  local name=sshd-restrict cfg want out probe
+  local name=sshd-restrict cfg want out probe po='permitopen 127.0.0.1:31337' sl='allowstreamlocalforwarding no'
+  if printf ',%s,' "$FEATURES" | grep -q ',rex,'; then po='permitopen any' sl='allowstreamlocalforwarding local'; fi
   cfg=$(in_ct /usr/sbin/sshd.pam -T -f /etc/ssh/lifeos-container-sshd_config) || { bad "$name" "sshd -T failed"; return; }
   for want in 'authenticationmethods publickey' 'maxauthtries 3' 'allowtcpforwarding local' \
-    'permitopen 127.0.0.1:31337' 'allowstreamlocalforwarding no' 'allowagentforwarding no' 'x11forwarding no' \
+    "$po" "$sl" 'allowagentforwarding no' 'x11forwarding no' \
     'permittunnel no'; do
     grep -qxF "$want" <<<"$cfg" || { bad "$name" "sshd -T does not say: $want"; return; }
   done
@@ -1146,7 +1159,7 @@ EOF
 }
 
 assert_one() {
-  local name=$1 want_arch out
+  local name=$1 want_arch out want
   want_arch=$(in_ct uname -m)
   case $name in
     scripts-exit0)
@@ -1194,13 +1207,62 @@ assert_one() {
       ;;
     mux-arch) as_agent 'herdr --version' >/dev/null && pass "$name ($want_arch)" || bad "$name" "herdr does not run on $want_arch" ;;
     no-extras)
-      out=$(in_ct sh -c "ps -eo args | grep -E '[h]erdr|[p]ulse.ts|[R]efresh.ts|[s]tatusline-refresh|[l]ifeos-loop:' | grep -v 'lifeos-loop:sshd'")
+      out=$(in_ct sh -c "ps -eo args | grep -E '[h]erdr|[r]ex server|[p]ulse.ts|[R]efresh.ts|[s]tatusline-refresh|[l]ifeos-loop:' | grep -v 'lifeos-loop:sshd'")
       [ -z "$out" ] && pass "$name" || bad "$name" "optional processes running: $out"
       ;;
     mux-one)
       out=$(in_ct sh -c "ps -eo user,args | grep '[h]erdr server' | grep -v 'lifeos-loop:'")
       [ "$(printf '%s\n' "$out" | grep -c .)" -eq 1 ] || { bad "$name" "expected one herdr server, got: $out"; return; }
       printf '%s' "$out" | grep -q '^root' && { bad "$name" "the herdr server runs as root"; return; }
+      pass "$name"
+      ;;
+    rex-arch)
+      # the pinned version, read from the script itself, without the package release suffix
+      want=$(sed -n 's/^REX_VERSION=\([0-9.]*\).*/\1/p' "$ROOT/init/66-rex.sh")
+      out=$(as_agent 'REX_AUTOSTART=0 rex version' | sed -n 's/^rex //p')
+      [ -n "$want" ] && [ "$out" = "$want" ] && pass "$name ($want_arch, rex $out)" || bad "$name" "rex version is \"$out\", the pin is \"$want\""
+      ;;
+    rex-one)
+      # the server needs a moment after its loop starts
+      for _ in 1 2 3 4 5 6 7 8 9 10; do
+        as_agent 'REX_AUTOSTART=0 rex ls' >/dev/null 2>&1 && break
+        sleep 1
+      done
+      as_agent 'REX_AUTOSTART=0 rex ls' >/dev/null || { bad "$name" "rex ls over ssh as the agent user fails"; return; }
+      out=$(in_ct sh -c "ps -eo user,args | grep '[r]ex server run' | grep -v 'lifeos-loop:'")
+      [ "$(printf '%s\n' "$out" | grep -c .)" -eq 1 ] || { bad "$name" "expected one rex server, got: $out"; return; }
+      printf '%s' "$out" | grep -q '^root' && { bad "$name" "the rex server runs as root"; return; }
+      pass "$name"
+      ;;
+    rex-ssh)
+      # A Rex client reaching the server the way a Mac or a phone does: over ssh, here from inside the container to
+      # its own sshd on port 22, with a throwaway key. It runs Rex's own ssh transport against this repository's
+      # sshd settings with the feature on (init/20-sshd.sh). The Mac and iOS apps themselves are not tested by it.
+      # shellcheck disable=SC2016 # single quotes on purpose: the remote shell expands these
+      out=$(as_agent 'set -e; d=$(mktemp -d); ssh-keygen -q -t ed25519 -N "" -f "$d/k"
+        printf "Host lct.example.org\n  HostName 127.0.0.1\n  Port 22\n  User %s\n  IdentityFile %s/k\n  IdentitiesOnly yes\n  StrictHostKeyChecking no\n  UserKnownHostsFile /dev/null\n  LogLevel ERROR\n" "$USER" "$d" >"$HOME/.ssh/config"
+        chmod 600 "$HOME/.ssh/config"
+        cp "$HOME/.ssh/authorized_keys" "$d/keys.before"; trap "cat \"$d/keys.before\" >\"$HOME/.ssh/authorized_keys\"; rm -f \"$HOME/.ssh/config\"; rex kill lct-probe >/dev/null 2>&1; rm -rf \"$d\"" EXIT
+        cat "$d/k.pub" >>"$HOME/.ssh/authorized_keys"
+        rex new lct-probe -- sleep 60 >/dev/null
+        rex --timeout 30s -S ssh://lct.example.org whoami
+        rex --timeout 30s -S ssh://lct.example.org ls' 2>&1)
+      # whoami names the way in, so a client that quietly used the local socket instead of ssh fails here
+      printf '%s\n' "$out" | grep -q '^endpoint: ssh://' || { bad "$name" "the Rex client did not go over ssh: $out"; return; }
+      printf '%s\n' "$out" | grep -q '^lct-probe' && pass "$name" || bad "$name" "a Rex client over ssh did not list the session: $out"
+      ;;
+    rex-local)
+      [ "$FEATURES" = rex ] || { bad "$name" "run with --features rex and nothing else (other features add listeners)"; return; }
+      out=$(as_agent 'REX_AUTOSTART=0 rex server status' | grep '^listener:')
+      [ -n "$out" ] || { bad "$name" "rex server status names no listener"; return; }
+      printf '%s\n' "$out" | grep -qv '(unix' && { bad "$name" "a listener that is not a Unix socket: $out"; return; }
+      # netstat in the container names no program (it lacks the rights), so every TCP and UDP listener is compared
+      # with what a container without features has: sshd on 22, the image's sshd on 127.0.0.1:2222, Docker's resolver.
+      out=$(in_ct netstat -ltnu) || { bad "$name" "netstat failed"; return; }
+      printf '%s\n' "$out" | grep -q ':22 ' || { bad "$name" "netstat does not show sshd on port 22, so it proves nothing: $out"; return; }
+      out=$(printf '%s\n' "$out" | awk '$1 ~ /^(tcp|udp)/ {print $4}' | grep -vE '(^|:)22$|^127\.0\.0\.1:2222$|^127\.0\.0\.11:' || true)
+      [ -z "$out" ] || { bad "$name" "a listener beyond sshd and the resolver, with only rex on: $out"; return; }
+      as_agent 'env | grep -qx REX_AUTOSTART=0' || { bad "$name" "an ssh login does not carry REX_AUTOSTART=0"; return; }
       pass "$name"
       ;;
     no-screen-log)

@@ -149,7 +149,7 @@ starts `~/.claude/LIFEOS/TOOLS/lifeos.ts`. The Apple Silicon tester ran `lifeos`
 ## 9. Optional features
 
 All features are off. `.env.example` lists them in `AGENT_FEATURES`: `mux`, `dashboard`, `statusline`, `git`,
-`sudo` and `commonbook`. `mux`, `dashboard`, `statusline` and `git` were started and checked on Linux amd64 and on
+`sudo`, `commonbook` and `rex`. `mux`, `dashboard`, `statusline` and `git` were started and checked on Linux amd64 and on
 the Mac with Colima. `commonbook` installs `jq` and `python3`, which the Commonbook client needs, so the agent needs
 no sudo for it; it was measured on Linux amd64 (boot test `commonbook-addon`, 2026-12-13), see [docs/ADD-ONS.md](docs/ADD-ONS.md#the-client-packages-the-commonbook-feature). `sudo` turned on was tested on Linux amd64 and on Apple Silicon with Colima: it works with
 `NO_NEW_PRIVILEGES=false` and is refused with `true`. Turning on `sudo` weakens the container; the
@@ -163,6 +163,27 @@ until `NO_NEW_PRIVILEGES=false` is in your `.env`. Add it and run `docker compos
 
 The dashboard listens on `127.0.0.1:31337` inside the container and is not published. The [Mac guide](docs/MAC.md#the-dashboard)
 shows the ssh tunnel to reach it, and an `~/.ssh/config` block that opens it with one command; it works the same on Linux.
+
+`rex` installs the [Rex](https://www.superlogical.com/rex) server and runs one personal server as the agent user,
+so a Rex client opens this container's sessions. Rex is proprietary software from Superlogical with its own terms,
+not part of this repository's MIT licence; the package is pinned by version and sha256 in `init/66-rex.sh` and comes
+from `pkgs.superlogical.com`. The package also adds a locked system account `rex` and an ssh client setting in
+`/etc/ssh/ssh_config.d`. The server listens on Unix sockets only and the feature opens no port. A client comes in
+over the ssh login from step 5 and forwards to the server's Unix socket, so **the feature widens sshd**: Unix-socket
+forwards are allowed and `PermitOpen` becomes `any`, which means a login can also forward to any TCP address the
+container reaches (without the feature only the dashboard port is allowed; see
+[docs/WHAT-IS-NOT-SAFE.md](docs/WHAT-IS-NOT-SAFE.md)). In Rex for Mac choose **Add Remote Host…** and enter
+`ssh://agent@127.0.0.1:2222` (2222 is the default `SSH_PORT`); from a shell the same is
+`rex -S ssh://agent@127.0.0.1:2222 ls` (address form and menu name from the Rex docs, Remote Access; the command is
+**not tested** in this form, the boot test uses an ssh config alias). Every ssh login carries `REX_AUTOSTART=0`,
+so a `rex` command that arrives while the server restarts (a 5 second gap) fails instead of starting a second server. Rex for iPhone and iPad logs in with a key of its own (Settings >
+Remote Hosts > SSH Key, per the Rex docs' iOS Settings reference; not verified in the app), so its public key has to be in `authorized_keys` too, and the phone has
+to reach the ssh port, which this repository publishes on `127.0.0.1` only. Measured on Linux amd64 with the boot
+test (`rex-arch`, `rex-one`, `rex-local`, `rex-ssh`): the pinned version installs, one server runs as the agent
+user, nothing beyond sshd listens on TCP or UDP, and a Rex command-line client inside the
+container lists a session over ssh to the container's own sshd. Connecting with a real Rex client app (Mac, iPhone
+or iPad) is **not tested**, and neither is arm64. Sessions end when the container is recreated: the agent's home, where Rex
+keeps its state, is not on the volume.
 
 After the first run, two add-ons fit this container: mail over IMAP with lifeos-imap, and Commonbook as a client.
 [docs/ADD-ONS.md](docs/ADD-ONS.md) has the steps for both, measured on Linux amd64 by the boot test (not on a Mac).

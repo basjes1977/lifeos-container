@@ -117,7 +117,7 @@ if [ -n "$LOCAL_INSTALLER" ]; then
   cp "$LOCAL_INSTALLER" "$INSTALLER" || { rm -f "$INSTALLER"; die "could not read LIFEOS_INSTALLER_FILE $LOCAL_INSTALLER"; }
 else
   INSTALLER_FROM=$INSTALLER_URL
-  curl -fsSL --proto '=https' --retry 3 --connect-timeout 15 --max-time 120 -o "$INSTALLER" "$INSTALLER_URL" \
+  curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 15 --max-time 120 -o "$INSTALLER" "$INSTALLER_URL" \
     || { rm -f "$INSTALLER"; die "could not download the LifeOS bootstrap from $INSTALLER_URL"; }
 fi
 # root owns the copy (mktemp: mode 600) and only root can write it, so the agent user runs exactly the bytes checked

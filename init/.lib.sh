@@ -9,7 +9,7 @@ LC_RUN_DIR="${LC_RUN_DIR:-/run}"
 # The named volume. Its top, ssh_host_keys and bin belong to root (10-user.sh, 20-sshd.sh, below); claude-home to the agent.
 LC_DATA=/data
 LC_BIN_CACHE="${LC_BIN_CACHE:-$LC_DATA/bin}"
-LC_KNOWN_FEATURES="mux dashboard statusline git sudo commonbook"
+LC_KNOWN_FEATURES="mux dashboard statusline git sudo commonbook rex"
 
 log()  { printf '%s %s\n' "$LC_TAG" "$*"; }
 warn() { printf '%s WARNING: %s\n' "$LC_TAG" "$*" >&2; }
@@ -142,7 +142,7 @@ install_cached_binary() {
   fi
   tmp=$(mktemp -d /tmp/lifeos-container.XXXXXX) || return 1
   log "downloading $name $version"
-  if ! curl -fsSL --proto '=https' --retry 3 --connect-timeout 15 --max-time 300 -o "$tmp/download" "$url"; then
+  if ! curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 15 --max-time 300 -o "$tmp/download" "$url"; then
     warn "download of $name from $url failed"
     rm -rf "$tmp"
     return 1
