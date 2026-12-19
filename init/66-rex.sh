@@ -31,8 +31,9 @@ rex_apk_ok() {
 }
 
 if [ "$(apk info -e -v rex 2>/dev/null)" != "rex-$REX_VERSION" ]; then
-  mkdir -p "$LC_BIN_CACHE" && chown root:root "$LC_BIN_CACHE" && chmod 700 "$LC_BIN_CACHE" \
-    || die "could not prepare $LC_BIN_CACHE"
+  if ! { mkdir -p "$LC_BIN_CACHE" && chown root:root "$LC_BIN_CACHE" && chmod 700 "$LC_BIN_CACHE"; }; then
+    die "could not prepare $LC_BIN_CACHE"
+  fi
   if ! rex_apk_ok; then
     log "downloading rex $REX_VERSION"
     rm -f "$REX_APK" "$REX_APK.new"

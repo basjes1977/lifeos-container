@@ -281,7 +281,8 @@ check_rex_feature() {
   local body
   body=$(section "$INSTALL" "9. Optional features")
   [ -n "$body" ] || fail "INSTALL.md has no section '## 9. Optional features'"
-  grep -q '`rex`' <<<"$body" || fail "the optional features do not name `rex`"
+  # shellcheck disable=SC2016 # single quotes on purpose: the backticks are the text to find
+  grep -qF -- '`rex`' <<<"$body" || fail "the optional features do not name the rex feature"
   grep -qF 'ssh://agent@127.0.0.1:2222' <<<"$body" || fail "the rex paragraph does not give the address ssh://agent@127.0.0.1:2222"
   tr '\n' ' ' <<<"$body" | grep -q 'real Rex client app.*not tested' || fail "the rex paragraph does not say what was not tested"
   tr '\n' ' ' <<<"$body" | grep -q 'widens sshd.*PermitOpen' || fail "the rex paragraph does not say that the feature widens sshd forwarding"
