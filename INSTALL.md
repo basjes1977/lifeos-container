@@ -181,8 +181,9 @@ Remote Hosts > SSH Key, per the Rex docs' iOS Settings reference; not verified i
 to reach the ssh port, which this repository publishes on `127.0.0.1` only. Measured on Linux amd64 with the boot
 test (`rex-arch`, `rex-one`, `rex-local`, `rex-ssh`): the pinned version installs, one server runs as the agent
 user, nothing beyond sshd listens on TCP or UDP, and a Rex command-line client inside the
-container lists a session over ssh to the container's own sshd. Connecting with a real Rex client app (Mac, iPhone
-or iPad) is **not tested**, and neither is arm64. Sessions end when the container is recreated: the agent's home, where Rex
+container lists a session over ssh to the container's own sshd. Rex for Mac opened a container with this
+feature on a Linux amd64 host, over ssh with an address of this form (2026-12-19). Connecting with a real Rex client app on
+iPhone or iPad is **not tested**, and neither is arm64. Sessions end when the container is recreated: the agent's home, where Rex
 keeps its state, is not on the volume.
 
 After the first run, two add-ons fit this container: mail over IMAP with lifeos-imap, and Commonbook as a client.
