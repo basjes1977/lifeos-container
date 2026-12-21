@@ -91,7 +91,7 @@ if run_as_agent test -f "$SKILL/SKILL.md"; then
   # LifeOS marks a first run that has not finished in .lifeos-setup.json (status "installing"). Its update chain
   # would carry on with that first run on its own, so such an install is the reader's to finish first.
   if [ "$MODE" = update ] && run_as_agent grep -Eqs '"status"[[:space:]]*:[[:space:]]*"installing"' "$AGENT_HOME/.claude/.lifeos-setup.json"; then
-    log "LifeOS $HAVE is older than the pinned $PIN_VERSION, but its first run has not finished; left alone. Finish /LifeOS setup over ssh, then restart the container (INSTALL.md)."
+    log "LifeOS $HAVE is older than the pinned $PIN_VERSION, but its first run has not finished; left alone. Finish /LifeOS setup over ssh, then restart the container (docs/MAINTENANCE.md)."
     exit 0
   fi
 fi
@@ -99,7 +99,7 @@ if [ "$(env_get LIFEOS_ACCEPT_RESPONSIBILITY)" != yes ]; then
   if [ "$MODE" = place ]; then
     log "LifeOS not placed: LIFEOS_ACCEPT_RESPONSIBILITY is not yes. Set it in .env after reading the LifeOS install terms, or run the LifeOS bootstrap yourself over ssh (INSTALL.md)."
   else
-    log "LifeOS $HAVE not updated to the pinned $PIN_VERSION: LIFEOS_ACCEPT_RESPONSIBILITY is not yes (INSTALL.md)."
+    log "LifeOS $HAVE not updated to the pinned $PIN_VERSION: LIFEOS_ACCEPT_RESPONSIBILITY is not yes (docs/MAINTENANCE.md)."
   fi
   exit 0
 fi
@@ -253,7 +253,7 @@ put_back() {
     ulog "put back to $HAVE"
     write_status rolled_back "$why"
   else
-    err "PUTTING THE BACKUP BACK FAILED. The backup is $BACKUP; see INSTALL.md, 'Updating LifeOS'."
+    err "PUTTING THE BACKUP BACK FAILED. The backup is $BACKUP; see docs/MAINTENANCE.md, 'Put the backup back by hand'."
     ulog "putting the backup back failed"
     write_status failed "$why; putting the backup back failed"
   fi

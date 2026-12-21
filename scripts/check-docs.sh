@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Static checks on README.md, INSTALL.md and docs/MAC.md. Nothing is started or downloaded.
+# Static checks on README.md, INSTALL.md and docs/. Nothing is started or downloaded.
 # Usage: bash scripts/check-docs.sh <check>
 #   colima-start    the Colima start line names --vm-type, --mount-type and --memory of at least 4
-#   mac-binds       every bind-mount source in docs/MAC.md lies under the home directory, and the guide says so
+#   mac-binds       every bind-mount source in docs/MAC.md and docs/MAINTENANCE.md lies under the home directory, and the guide says so
 #   delete-warning  the `colima delete --data` warning sits in the same section as the backup command
-#   backup-restore  docs/MAC.md has a backup command and a restore command for the config volume
+#   backup-restore  docs/MAINTENANCE.md has a backup command and a restore command for the config volume
 #   alternatives    Docker Desktop, OrbStack and Apple `container` get exactly one line each under "Other runtimes"
 #   readme-head     banner (file present), bold one-liner, badge block and bold link row above the first heading
 #   readme-problem  the first section is "The problem", in second person, with one bold promise
@@ -18,7 +18,10 @@
 #   security-section README has a Security section that says what the container does and does not protect
 #   support         README has a "Support the project" section
 #   related         README has a "Related projects" section naming lifeos-imap and Commonbook, linking docs/ADD-ONS.md
-#   dashboard-ssh-config  docs/MAC.md has an ~/.ssh/config block for the dashboard tunnel that ssh reads, with its tested status
+#   dashboard-ssh-config  docs/FEATURES.md has an ~/.ssh/config block for the dashboard tunnel that ssh reads, with its tested status
+#   rex-feature     docs/FEATURES.md names the rex feature, its address, the wider sshd forwarding and what is not tested
+#   links           every link inside the repository points to a file and a heading that exist
+#   evidence-place  dates and commit hashes of tests are in docs/TESTED.md only
 #   security-lists  passed on to scripts/check-security-docs.sh
 #   weak <topic>    passed on to scripts/check-security-docs.sh (sudo, image, sandbox, keys)
 #   all             every check above except the two that are passed on
@@ -29,6 +32,9 @@ export LC_ALL=C.UTF-8
 README="README.md"
 INSTALL="INSTALL.md"
 MAC="docs/MAC.md"
+FEATURES="docs/FEATURES.md"
+MAINT="docs/MAINTENANCE.md"
+TESTED="docs/TESTED.md"
 SECURITY="SECURITY.md"
 LIFEOS_VERSION_TESTED="10.0.311.1"
 
@@ -69,25 +75,25 @@ check_colima_start() {
 }
 
 check_mac_binds() {
-  need "$MAC"
+  need "$MAC" "$MAINT"
   local src n=0
   while IFS= read -r src; do
     n=$((n + 1))
     case $src in
       \"\$PWD\"* | \$PWD* | \"\$HOME\"* | \$HOME* | '~'*) ;;
-      */*) fail "$MAC bind-mounts '$src', which is not under the home directory" ;;
+      */*) fail "the docs bind-mount '$src', which is not under the home directory" ;;
       *) ;; # a named volume
     esac
-  done < <(grep -oE -- '-v [^ ]+:[^ ]+' "$MAC" | sed -e 's/^-v //' -e 's/:.*//')
+  done < <(grep -hoE -- '-v [^ ]+:[^ ]+' "$MAC" "$MAINT" | sed -e 's/^-v //' -e 's/:.*//')
   grep -qi 'home directory' "$MAC" || fail "$MAC does not tell the reader to keep bind-mount sources under the home directory"
-  echo "ok: $n -v sources in $MAC, none outside the home directory"
+  echo "ok: $n -v sources in $MAC and $MAINT, none outside the home directory"
 }
 
 check_delete_warning() {
-  need "$MAC"
+  need "$MAINT"
   local body
-  body=$(section "$MAC" "Back up and restore")
-  [ -n "$body" ] || fail "$MAC has no section '## Back up and restore'"
+  body=$(section "$MAINT" "Back up and restore")
+  [ -n "$body" ] || fail "$MAINT has no section '## Back up and restore'"
   grep -q 'colima delete --data' <<<"$body" || fail "the backup section does not warn about 'colima delete --data'"
   grep -qi 'warning' <<<"$body" || fail "the backup section mentions 'colima delete --data' without a warning"
   grep -q 'tar czf' <<<"$body" || fail "the backup section has no backup command"
@@ -95,9 +101,9 @@ check_delete_warning() {
 }
 
 check_backup_restore() {
-  need "$MAC"
+  need "$MAINT"
   local body
-  body=$(section "$MAC" "Back up and restore")
+  body=$(section "$MAINT" "Back up and restore")
   grep -q 'tar czf' <<<"$body" || fail "no backup command"
   grep -q 'lifeos-container_config:/config' <<<"$body" || fail "the commands do not name the config volume"
   grep -q 'tar xzf' <<<"$body" || fail "no restore command"
@@ -253,10 +259,10 @@ check_related() {
 # dashboard-ssh-config: the block under "The dashboard" is its own Host with the one forward, ssh itself reads every
 # line of it (ssh -G parses the file and connects to nothing), and the section says the block is not tested.
 check_dashboard_ssh_config() {
-  need "$MAC"
+  need "$FEATURES"
   local body block fence tmp out want
-  body=$(section "$MAC" "The dashboard")
-  [ -n "$body" ] || fail "$MAC has no section '## The dashboard'"
+  body=$(section "$FEATURES" "The dashboard")
+  [ -n "$body" ] || fail "$FEATURES has no section '## The dashboard'"
   block=$(printf '%s\n' "$body" | awk '/^Host lifeos-pulse$/ { on = 1 } /^```/ { on = 0 } on')
   [ -n "$block" ] || fail "'The dashboard' has no ssh config block that starts with 'Host lifeos-pulse'"
   # the whole fenced block the Host line sits in, with the label comment above it
@@ -276,18 +282,18 @@ check_dashboard_ssh_config() {
   echo "ok: the dashboard ssh config block is present, parsed by ssh and labelled"
 }
 
-# rex-feature: INSTALL.md names the rex feature, the address a Rex client adds, and says what was not tested.
+# rex-feature: docs/FEATURES.md names the rex feature, the address a Rex client adds, and says what was not tested.
 check_rex_feature() {
-  need "$INSTALL"
+  need "$FEATURES"
   local body
-  body=$(section "$INSTALL" "9. Optional features")
-  [ -n "$body" ] || fail "INSTALL.md has no section '## 9. Optional features'"
+  body=$(section "$FEATURES" "Rex")
+  [ -n "$body" ] || fail "$FEATURES has no section '## Rex'"
   # shellcheck disable=SC2016 # single quotes on purpose: the backticks are the text to find
-  grep -qF -- '`rex`' <<<"$body" || fail "the optional features do not name the rex feature"
-  grep -qF 'ssh://agent@127.0.0.1:2222' <<<"$body" || fail "the rex paragraph does not give the address ssh://agent@127.0.0.1:2222"
-  tr '\n' ' ' <<<"$body" | grep -q 'real Rex client app.*not tested' || fail "the rex paragraph does not say what was not tested"
-  tr '\n' ' ' <<<"$body" | grep -q 'widens sshd.*PermitOpen' || fail "the rex paragraph does not say that the feature widens sshd forwarding"
-  echo "ok: INSTALL.md names the rex feature, its address, the wider sshd forwarding and what was not tested"
+  grep -qF -- '`rex`' <<<"$body" || fail "the Rex section does not name the rex feature"
+  grep -qF 'ssh://agent@127.0.0.1:2222' <<<"$body" || fail "the Rex section does not give the address ssh://agent@127.0.0.1:2222"
+  tr '\n' ' ' <<<"$body" | grep -q 'real Rex client app.*not tested' || fail "the Rex section does not say what was not tested"
+  tr '\n' ' ' <<<"$body" | grep -q 'widens sshd.*PermitOpen' || fail "the Rex section does not say that the feature widens sshd forwarding"
+  echo "ok: docs/FEATURES.md names the rex feature, its address, the wider sshd forwarding and what was not tested"
 }
 
 check_quick_start() {
@@ -301,11 +307,56 @@ check_quick_start() {
   echo "ok: the Quick start covers the install terms and /LifeOS setup"
 }
 
+# The anchors of a file: its headings the way GitHub turns them into ids, and the <a id="..."> of moved sections.
+anchors() {
+  awk '/^```/ { code = !code; next } !code && /^#+ / { sub(/^#+ /, ""); print }' "$1" \
+    | tr '[:upper:]' '[:lower:]' | sed -e 's/[^a-z0-9 _-]//g' -e 's/ /-/g'
+  sed -n 's/.*<a id="\([^"]*\)">.*/\1/p' "$1"
+}
+
+# links: a moved heading breaks a link without anyone noticing, so every internal link is followed here.
+check_links() {
+  local f link file anchor n=0 bad=0
+  for f in "$README" "$INSTALL" "$SECURITY" docs/*.md; do
+    while IFS= read -r link; do
+      case $link in http://* | https://* | mailto:*) continue ;; esac
+      n=$((n + 1))
+      file=${link%%#*}
+      anchor=
+      case $link in *'#'*) anchor=${link#*#} ;; esac
+      if [ -n "$file" ]; then file=$(dirname "$f")/$file; else file=$f; fi
+      if [ ! -e "$file" ]; then
+        printf '%s: %s: no such file\n' "$f" "$link" >&2
+        bad=1
+      elif [ -n "$anchor" ] && ! grep -qxF -- "$anchor" < <(anchors "$file"); then
+        printf '%s: %s: no such heading\n' "$f" "$link" >&2
+        bad=1
+      fi
+    done < <(awk '/^```/ { code = !code; next } !code' "$f" | grep -oE '\]\([^) ]+\)' | sed -e 's/^](//' -e 's/)$//')
+  done
+  [ "$bad" -eq 0 ] || fail "broken links inside the repository (lines above)"
+  [ "$n" -gt 0 ] || fail "no internal links found, so nothing was checked"
+  echo "ok: $n internal links point to a file and a heading that exist"
+}
+
+# evidence-place: test dates and the commits they ran on belong on one page, or the guides fill up with them again.
+check_evidence_place() {
+  need "$TESTED"
+  local f hits
+  for f in "$README" "$INSTALL" "$SECURITY" docs/*.md; do
+    [ "$f" != "$TESTED" ] || continue
+    # The protocol version in the Commonbook example is a date too, and no evidence.
+    hits=$(sed 's/"protocolVersion":"[0-9-]*"//' "$f" | grep -nE '20[0-9]{2}-[0-9]{2}-[0-9]{2}|on commit `?[0-9a-f]{7}' || true)
+    [ -z "$hits" ] || fail "$f holds test evidence that belongs in $TESTED: $hits"
+  done
+  echo "ok: test dates and commits are in $TESTED only"
+}
+
 run_all() {
   local c rc=0
   for c in colima-start mac-binds delete-warning backup-restore alternatives readme-head readme-problem diagram \
     compat-table install-docs looks-like exfil-warning quick-start readme-size security-section support related \
-    dashboard-ssh-config rex-feature; do
+    dashboard-ssh-config rex-feature links evidence-place; do
     bash "$0" "$c" || rc=1
   done
   return "$rc"
@@ -331,10 +382,12 @@ case "${1:-}" in
   related) check_related ;;
   dashboard-ssh-config) check_dashboard_ssh_config ;;
   rex-feature) check_rex_feature ;;
+  links) check_links ;;
+  evidence-place) check_evidence_place ;;
   security-lists | weak) exec bash "$(dirname "$0")/check-security-docs.sh" "$@" ;;
   all) run_all ;;
   *)
-    sed -n '2,25p' "$0" >&2
+    sed -n '2,27p' "$0" >&2
     exit 2
     ;;
 esac
