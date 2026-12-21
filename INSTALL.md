@@ -186,6 +186,22 @@ feature on a Linux amd64 host, over ssh with an address of this form (2026-12-19
 iPhone or iPad is **not tested**, and neither is arm64. Sessions end when the container is recreated: the agent's home, where Rex
 keeps its state, is not on the volume.
 
+### Switching between herdr and Rex
+
+`mux` (herdr) and `rex` can be on together. Each runs its own server with its own sessions, so a running session
+does not move from one to the other. The Claude conversation does: it is stored on the volume. To carry on in the other one:
+
+1. In the current session type `/exit`. Claude prints a line that ends in `--resume <id>`; copy the id.
+2. Open a terminal in the other one: a new session in your Rex client, or log in over ssh and run `herdr`.
+3. In the same folder as before, run `lifeos --resume <id>`. Use `lifeos`, not the `claude` command Claude prints:
+   plain `claude` can start without the LifeOS system prompt.
+
+Close the first session before you resume, so that two sessions do not write to one conversation. Without the id,
+`lifeos --resume` shows a list to pick from (per its help text). Measured on Linux amd64 on 2026-12-21, in a container with both features
+on: one conversation went from herdr to Rex and back and kept its context. To stop using one of them, take
+`mux` or `rex` out of `AGENT_FEATURES` in `.env` and run `docker compose up -d`; that recreates the container
+and ends every session in it.
+
 After the first run, two add-ons fit this container: mail over IMAP with lifeos-imap, and Commonbook as a client.
 [docs/ADD-ONS.md](docs/ADD-ONS.md) has the steps for both, measured on Linux amd64 by the boot test (not on a Mac).
 
