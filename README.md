@@ -140,7 +140,7 @@ Tested with LifeOS **10.0.311.1** (pinned install on Linux amd64; the macOS rows
 | Linux arm64 | Docker Engine on the GitHub `ubuntu-24.04-arm` runner | tested in CI: start-up scripts exit 0, `lifeos` on the PATH, sshd listens, symlink test, the hardening asserts |
 | macOS Intel (macOS 26, 16 GiB) | Colima v0.10.3 (`vz`, `virtiofs`) with Lima v2.3.1 | tested: boot test with a second start, symlink test, back-up and restore |
 | macOS Intel (macOS 26, 16 GiB) | Docker Desktop (engine 29.9.3) | tested: boot test with a second start, symlink test |
-| macOS Apple Silicon (macOS 27) | Colima v0.10.3 (`vz`, `virtiofs`), native arm64 | tested by a tester: boot test (nine asserts), second start, symlink test, ssh, restart, `colima stop` and `colima start`, back-up and restore; on commit 82b0c85 also the hardening asserts and every optional feature except `sudo` and `rex`; on commit 7c31296 `sudo` on and off |
+| macOS Apple Silicon (macOS 27) | Colima v0.10.3 (`vz`, `virtiofs`), native arm64 | tested by a tester: boot test (nine asserts), second start, symlink test, ssh, restart, `colima stop` and `colima start`, back-up and restore; on commit 82b0c85 also the hardening asserts and `mux`, `dashboard`, `statusline` and `git`; later `sudo` on and off, and `commonbook` |
 
 What "tested" covers on the Intel Mac:
 

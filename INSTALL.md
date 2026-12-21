@@ -294,8 +294,8 @@ git pull
 docker compose up -d
 ```
 
-**If you copied `.env.example` before 21 December 2026**, first empty `CLAUDE_CODE_VERSION=` and `LIFEOS_VERSION=` in
-your `.env`. Older copies have a version filled in there. With such a version, `docker compose up -d` sees no change and
+**If your `.env` has a version filled in** at `CLAUDE_CODE_VERSION=` or `LIFEOS_VERSION=`, empty both first. Copies of
+`.env.example` made before pull request 17 (December 2026) have one. With such a version, `docker compose up -d` sees no change and
 leaves the container as it is, and after a recreate the new LifeOS is refused (both measured on Linux amd64).
 
 At that start the container compares the LifeOS on the volume with the pin. It does nothing when they are equal,

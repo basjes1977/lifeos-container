@@ -192,6 +192,12 @@ check_lifeos_pin() {
   [ -z "$hits" ] || fail "50-lifeos.sh downloads the moving bootstrap from ourlifeos.ai: $hits"
   grep -qE "LIFEOS_VERSION:[[:space:]]*\\\$\\{LIFEOS_VERSION:-$v\\}" "$ROOT/docker-compose.yml" \
     || fail "the default LIFEOS_VERSION in docker-compose.yml is not the pinned $v"
+  # With empty settings the compose default decides, so it has to be the version in the lock.
+  local cc
+  cc=$(sed -n 's/^.*"@anthropic-ai\/claude-code": "\([0-9.]*\)".*$/\1/p' "$ROOT/init/.claude-code/package-lock.json" | head -n 1)
+  [ -n "$cc" ] || fail "no Claude Code version found in the lock file"
+  grep -qF "CLAUDE_CODE_VERSION:-$cc}" "$ROOT/docker-compose.yml" \
+    || fail "the default CLAUDE_CODE_VERSION in docker-compose.yml is not the locked $cc"
   # Empty on purpose: a reader copies this file once, so a version here stays behind when the pin moves.
   for n in LIFEOS_VERSION CLAUDE_CODE_VERSION; do
     grep -qx "$n=" "$ROOT/.env.example" || fail "$n in .env.example must be there and empty, or an update by git pull is refused"
