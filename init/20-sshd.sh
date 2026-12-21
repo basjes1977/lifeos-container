@@ -43,7 +43,7 @@ fi
     'MaxAuthTries 3' \
     'AuthorizedKeysFile .ssh/authorized_keys' \
     'UsePAM yes'
-  # Forwarding: only the local tunnel to the dashboard (ssh -L ...:127.0.0.1:31337, docs/MAC.md). No remote
+  # Forwarding: only the local tunnel to the dashboard (ssh -L ...:127.0.0.1:31337, docs/FEATURES.md). No remote
   # forwards, no agent or X11 forwarding, no tun device. Unix-socket forwards are off, except with the feature
   # "rex": a Rex client reaches the Rex server through a local forward to the server's Unix socket (measured: with
   # "no" the client's connection is reset). sshd refuses that forward while PermitOpen names a TCP destination (measured too),

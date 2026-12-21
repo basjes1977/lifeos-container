@@ -253,7 +253,7 @@ put_back() {
     ulog "put back to $HAVE"
     write_status rolled_back "$why"
   else
-    err "PUTTING THE BACKUP BACK FAILED. The backup is $BACKUP; see INSTALL.md, 'Updating LifeOS'."
+    err "PUTTING THE BACKUP BACK FAILED. The backup is $BACKUP; see docs/MAINTENANCE.md, 'Put the backup back by hand'."
     ulog "putting the backup back failed"
     write_status failed "$why; putting the backup back failed"
   fi
