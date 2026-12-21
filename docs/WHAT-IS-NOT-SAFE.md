@@ -80,6 +80,19 @@ This repository does not close it. The [Mac guide](MAC.md#the-container-can-reac
 and gives a firewall rule that worked. Docker Desktop was not measured. What a container reaches on a Linux host was not
 tested either, so we cannot call Linux safer here.
 
+## On a Mac, the virtual machine can write to your home directory
+
+By default Colima shares your whole home directory with its virtual machine, writable. The container does not see it, but
+anyone who breaks out of the container into that machine can read and change your files. So can anyone who can use its
+Docker daemon.
+
+This repository gives the container no Docker socket and mounts only three read-only paths from the repository folder. It
+does not change what Colima shares.
+
+You can share less: with `mounts` in Colima's configuration (`colima start --edit`) only the folders you name are shared.
+The repository folder must be one of them. We did not run this container that way (not tested). The default comes from the
+source of Colima 0.10.3.
+
 ## State on the volume survives a recreate
 
 A recreate gives you a fresh container but keeps the volume. The agent can write to `~/.claude` (hooks, skills, settings,

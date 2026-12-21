@@ -111,9 +111,13 @@ settings; `…` marks lines left out. The last log line, `[ls.io-init] done.`, i
   |  |  /data    <- named volume: login, LifeOS, keys      |  |
   |  +-----------------------------------------------------+  |
   +-----------------------------------------------------------+
-  On a Mac the container runs inside the Colima VM, and only
-  your home directory is shared with that VM.
 ```
+
+The container sees only three things from your computer, all read-only: `init/`, `init.local/` and `authorized_keys`. Its
+own data is on the volume. A mount you add yourself comes on top of that.
+
+On a Mac the container runs inside a virtual machine that Colima makes. Colima shares your home directory with that
+machine, not with the container. [What that means](docs/WHAT-IS-NOT-SAFE.md#on-a-mac-the-virtual-machine-can-write-to-your-home-directory).
 
 ## Security
 
