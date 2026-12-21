@@ -45,9 +45,11 @@ Open `.env` and read it. Nothing in it is a secret, and nothing secret belongs i
 except on a machine with one CPU (see below): user `agent`, ssh port `2222` on `127.0.0.1`, container `lifeos-agent`,
 and no optional features.
 
-`CLAUDE_CODE_VERSION` must be the version in the lock file (`init/.claude-code/package-lock.json`). Another version is
-refused at the start with a message and the installed copy stays, unless you set `CLAUDE_CODE_ALLOW_UNLOCKED=yes`;
-then it is installed without the lock's integrity pins. Leave that empty unless you mean it.
+Leave `CLAUDE_CODE_VERSION` and `LIFEOS_VERSION` empty. The container then uses the versions this repository pins, and an
+update of the repository moves you along. A Claude Code version other than the one in the lock file
+(`init/.claude-code/package-lock.json`) is refused at the start with a message and the installed copy stays, unless you
+set `CLAUDE_CODE_ALLOW_UNLOCKED=yes`; then it is installed without the lock's integrity pins. Leave that empty unless
+you mean it.
 
 The container is limited to 2048 processes and threads (`PIDS_LIMIT`), 4 GiB of memory (`MEM_LIMIT`) and 2 CPUs
 (`CPU_LIMIT`). Raise them in `.env` if you run many agent sessions at once, then run `docker compose up -d` to
@@ -151,7 +153,8 @@ starts `~/.claude/LIFEOS/TOOLS/lifeos.ts`. The Apple Silicon tester ran `lifeos`
 All features are off. `.env.example` lists them in `AGENT_FEATURES`: `mux`, `dashboard`, `statusline`, `git`,
 `sudo`, `commonbook` and `rex`. `mux`, `dashboard`, `statusline` and `git` were started and checked on Linux amd64 and on
 the Mac with Colima. `commonbook` installs `jq` and `python3`, which the Commonbook client needs, so the agent needs
-no sudo for it; it was measured on Linux amd64 (boot test `commonbook-addon`, 2026-12-13), see [docs/ADD-ONS.md](docs/ADD-ONS.md#the-client-packages-the-commonbook-feature). `sudo` turned on was tested on Linux amd64 and on Apple Silicon with Colima: it works with
+no sudo for it; it was measured on Linux amd64 and on Apple Silicon with Colima (boot test `commonbook-addon`,
+2026-12-13), see [docs/ADD-ONS.md](docs/ADD-ONS.md#the-client-packages-the-commonbook-feature). `sudo` turned on was tested on Linux amd64 and on Apple Silicon with Colima: it works with
 `NO_NEW_PRIVILEGES=false` and is refused with `true`. Turning on `sudo` weakens the container; the
 start log prints a warning when it is on. Read [docs/WHAT-IS-NOT-SAFE.md](docs/WHAT-IS-NOT-SAFE.md) first. `sudo`
 also needs `NO_NEW_PRIVILEGES=false` in `.env`: with the default `true`, no program can gain privileges through
@@ -169,7 +172,7 @@ so a Rex client opens this container's sessions. Rex is proprietary software fro
 not part of this repository's MIT licence; the package is pinned by version and sha256 in `init/66-rex.sh` and comes
 from `pkgs.superlogical.com`. The package also adds a locked system account `rex` and an ssh client setting in
 `/etc/ssh/ssh_config.d`. The server listens on Unix sockets only and the feature opens no port. A client comes in
-over the ssh login from step 5 and forwards to the server's Unix socket, so **the feature widens sshd**: Unix-socket
+over the ssh login from step 6 and forwards to the server's Unix socket, so **the feature widens sshd**: Unix-socket
 forwards are allowed and `PermitOpen` becomes `any`, which means a login can also forward to any TCP address the
 container reaches (without the feature only the dashboard port is allowed; see
 [docs/WHAT-IS-NOT-SAFE.md](docs/WHAT-IS-NOT-SAFE.md)). In Rex for Mac choose **Add Remote Host…** and enter
@@ -203,7 +206,8 @@ on: one conversation went from herdr to Rex and back and kept its context. To st
 and ends every session in it.
 
 After the first run, two add-ons fit this container: mail over IMAP with lifeos-imap, and Commonbook as a client.
-[docs/ADD-ONS.md](docs/ADD-ONS.md) has the steps for both, measured on Linux amd64 by the boot test (not on a Mac).
+[docs/ADD-ONS.md](docs/ADD-ONS.md) has the steps for both, measured by the boot test on Linux amd64 and on
+Apple Silicon with Colima.
 
 ### Your own additions
 
@@ -289,6 +293,10 @@ file. To update:
 git pull
 docker compose up -d
 ```
+
+**If your `.env` has a version filled in** at `CLAUDE_CODE_VERSION=` or `LIFEOS_VERSION=`, empty both first. Copies of
+`.env.example` made before pull request 17 (December 2026) have one. With such a version, `docker compose up -d` sees no change and
+leaves the container as it is, and after a recreate the new LifeOS is refused (both measured on Linux amd64).
 
 At that start the container compares the LifeOS on the volume with the pin. It does nothing when they are equal,
 when yours is newer (you updated it over ssh), when the first run has not finished, or when

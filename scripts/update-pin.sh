@@ -7,7 +7,7 @@
 # It needs curl, tar and sha256sum, and network access to api.github.com, github.com, raw.githubusercontent.com and
 # ourlifeos.ai. It writes init/.lifeos/pins and nothing else: no commit, no push. Read the diff, read the new
 # installer (the script prints where it is), and run the boot test before you merge the change. The other places
-# that name the tested release (README.md, INSTALL.md, .env.example) say what was tested, so they change by hand,
+# that name the tested release (README.md, INSTALL.md) say what was tested, so they change by hand,
 # after the test.
 set -euo pipefail
 

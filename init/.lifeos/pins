@@ -29,7 +29,7 @@
 #                 then sha256sum lifeos.tar.gz, and compare it with the first field of that digest record
 #   3. installer: curl -fsSL --proto '=https' https://raw.githubusercontent.com/<repo>/<commit>/LifeOS/install/install.sh
 #                 read it, then take its sha256sum
-#   4. put the four values below, and set LIFEOS_VERSION in docker-compose.yml and .env.example to the same version
+#   4. put the four values below, and set the default of LIFEOS_VERSION in docker-compose.yml to the same version
 #      (scripts/check-scripts.sh lifeos-pin checks that they agree)
 LIFEOS_PIN_REPO=danielmiessler/LifeOS
 LIFEOS_PIN_VERSION=10.0.311.1
