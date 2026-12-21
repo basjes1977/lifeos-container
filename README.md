@@ -64,8 +64,9 @@ settings; `…` marks lines left out. The last image line, `[ls.io-init] done.`,
   `~/.claude.json`, `~/.config/LIFEOS`) comes back after a recreate too, see
   [What is not safe](docs/WHAT-IS-NOT-SAFE.md#state-on-the-volume-survives-a-recreate).
 - **Key-only ssh on loopback.** The ssh port is published on `127.0.0.1` only. Password login and root login are
-  off, and the only forwarding sshd allows is the local tunnel to the dashboard. The `sshd-restrict` check passed on
-  Linux amd64, on GitHub's arm64 runner and on Apple Silicon with Colima.
+  off, and by default sshd forwards only the local tunnel to the dashboard. The `rex` feature
+  [allows more](docs/WHAT-IS-NOT-SAFE.md#the-rex-feature-widens-what-an-ssh-login-may-forward). The `sshd-restrict`
+  check passed on Linux amd64, on GitHub's arm64 runner and on Apple Silicon with Colima.
 - **Fewer rights.** Every Linux capability is dropped except the eight that sshd and the start-up scripts need, each
   named with its reason in `docker-compose.yml`, and no-new-privileges is on. Processes, memory and CPU are limited
   (change the limits in `.env`), Docker rotates the container's log, and a healthcheck watches sshd. The checks
@@ -80,10 +81,9 @@ settings; `…` marks lines left out. The last image line, `[ls.io-init] done.`,
   version from Alpine's signed package index, and the `dashboard` feature installs a compiler toolchain
   (`python3`, `make`, `g++`).
 - **The right binaries for your CPU.** The scripts pick the amd64 or arm64 build of each binary.
-- **Nothing extra unless you ask.** No host networking, no sudo. A multiplexer, the LifeOS dashboard, a statusline
-  refresher, the packages of the Commonbook client and sudo are features that stay off until you name them. If you ran
-  with sudo on before no-new-privileges became the default, sudo is refused after the update until you set
-  `NO_NEW_PRIVILEGES=false` in `.env` (see [INSTALL.md](INSTALL.md#9-optional-features)).
+- **Nothing extra unless you ask.** No host networking, no sudo. A multiplexer, a Rex server, the LifeOS dashboard, a
+  statusline refresher, git settings, the packages of the Commonbook client and sudo stay off until you name them. Sudo
+  also needs `NO_NEW_PRIVILEGES=false` in `.env` (see [INSTALL.md](INSTALL.md#9-optional-features)).
 - **A boot test.** `scripts/boot-test.sh` starts a throwaway copy of the container and checks what the scripts did.
 
 ## Quick start
@@ -91,18 +91,18 @@ settings; `…` marks lines left out. The last image line, `[ls.io-init] done.`,
 On a Mac, start with the [Mac guide](docs/MAC.md): it sets up Colima first. Then, in the repository folder:
 
 ```sh
-cp .env.example .env
+cp .env.example .env                       # then edit it, see below
 cp ~/.ssh/id_ed25519.pub authorized_keys   # not tested as written: any PUBLIC key file
 docker compose up -d
 docker logs lifeos-agent                   # wait for: [ls.io-init] done.
 ssh -p 2222 agent@127.0.0.1
 claude auth login
+claude                                     # then type /LifeOS setup
 ```
 
-After a restart, an old `[ls.io-init] done.` is still in the log; read only the new part with
-`docker logs --since=2m lifeos-agent`. Before the first `docker compose up -d`, read the LifeOS install terms and decide
-on `LIFEOS_ACCEPT_RESPONSIBILITY` in `.env`. [INSTALL.md](INSTALL.md) has every step, and says for each one whether
-it was tested.
+Before `docker compose up -d`, read the LifeOS install terms. If you accept them, set `LIFEOS_ACCEPT_RESPONSIBILITY=yes`
+in `.env`; left empty, the container does not install LifeOS. After `/LifeOS setup`, `lifeos` starts a session.
+[INSTALL.md](INSTALL.md) has every step, and says for each one whether it was tested.
 
 ## How it fits together
 
@@ -140,7 +140,7 @@ Tested with LifeOS **10.0.311.1** (pinned install on Linux amd64; the macOS rows
 | Linux arm64 | Docker Engine on the GitHub `ubuntu-24.04-arm` runner | tested in CI: start-up scripts exit 0, `lifeos` on the PATH, sshd listens, symlink test, the hardening asserts |
 | macOS Intel (macOS 26, 16 GiB) | Colima v0.10.3 (`vz`, `virtiofs`) with Lima v2.3.1 | tested: boot test with a second start, symlink test, back-up and restore |
 | macOS Intel (macOS 26, 16 GiB) | Docker Desktop (engine 29.9.3) | tested: boot test with a second start, symlink test |
-| macOS Apple Silicon (macOS 27) | Colima v0.10.3 (`vz`, `virtiofs`), native arm64 | tested by a tester: boot test (nine asserts), second start, symlink test, ssh, restart, `colima stop` and `colima start`, back-up and restore; on commit 82b0c85 also the hardening asserts and every optional feature except `sudo` |
+| macOS Apple Silicon (macOS 27) | Colima v0.10.3 (`vz`, `virtiofs`), native arm64 | tested by a tester: boot test (nine asserts), second start, symlink test, ssh, restart, `colima stop` and `colima start`, back-up and restore; on commit 82b0c85 also the hardening asserts and every optional feature except `sudo` and `rex`; on commit 7c31296 `sudo` on and off |
 
 What "tested" covers on the Intel Mac:
 
@@ -158,20 +158,20 @@ What "tested" covers on the Intel Mac:
 - On all of these: the symlink test, which plants links as the agent user and checks that no root-owned file changes.
 
 The optional features `mux`, `dashboard`, `statusline` and `git` were started and checked on Linux amd64 and on
-the Mac with Colima. The `commonbook` feature was checked on Linux amd64 only.
-
+the Mac with Colima, `commonbook` on Linux amd64 and on Apple Silicon with Colima, and `rex` on Linux amd64 only.
 CI runs the same boot test on GitHub's amd64 and arm64 runners on every change that touches more than documents.
 
 The hardening asserts (`caps`, `no-new-privs`, `limits`, `health`, `cc-lock`, `sshd-restrict`, `net-closed`) passed
 on Linux amd64, on GitHub's arm64 runner and on Apple Silicon with Colima 0.10.3 (commit 82b0c85). `sudo` turned on
-was tested on Linux amd64 only (Docker Engine 29.10.1): with `NO_NEW_PRIVILEGES=false` sudo works, with `true` it is
-refused and the start log warns.
+was tested on Linux amd64 (Docker Engine 29.10.1) and on Apple Silicon with Colima: with
+`NO_NEW_PRIVILEGES=false` sudo works, with `true` it is refused and the start log warns.
 
 On Apple Silicon the tester saw `lifeos` answer "LifeOS is not installed" while the start log said "LifeOS placed".
 That `lifeos` works there after `/LifeOS setup` was not tested (**not tested**); on the Intel Mac it did.
 
-Not tested yet: `sudo` turned on under Docker Desktop, `colima delete`, a restart of the Mac, LifeOS on Linux and
-under Docker Desktop, back-up and restore under Docker Desktop, and Docker Desktop on Apple Silicon.
+Not tested yet: `sudo` turned on under Docker Desktop, `colima delete`, a restart of the Mac, the first run
+(`/LifeOS setup`) on Linux amd64 and under Docker Desktop, back-up and restore under Docker Desktop, and Docker
+Desktop on Apple Silicon.
 
 ## What goes over the network
 
@@ -228,8 +228,8 @@ compose file, the start-up scripts, CI and the docs without starting anything.
 
 ## Related projects
 
-- [lifeos-imap](https://github.com/basjes1977/lifeos-imap): mail over IMAP and SMTP, installed in the container's LifeOS ([guide](docs/ADD-ONS.md#lifeos-imap), measured on Linux amd64).
-- [Commonbook](https://github.com/getcommonbook/commonbook): shows an agent what your repositories already hold; the container is its client ([guide](docs/ADD-ONS.md#commonbook), measured on Linux amd64).
+- [lifeos-imap](https://github.com/basjes1977/lifeos-imap): mail over IMAP and SMTP, installed in the container's LifeOS ([guide](docs/ADD-ONS.md#lifeos-imap), measured on Linux amd64 and Apple Silicon).
+- [Commonbook](https://github.com/getcommonbook/commonbook): shows an agent what your repositories already hold; the container is its client ([guide](docs/ADD-ONS.md#commonbook), measured on Linux amd64 and Apple Silicon).
 
 ## Credits
 

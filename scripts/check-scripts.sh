@@ -192,7 +192,10 @@ check_lifeos_pin() {
   [ -z "$hits" ] || fail "50-lifeos.sh downloads the moving bootstrap from ourlifeos.ai: $hits"
   grep -qE "LIFEOS_VERSION:[[:space:]]*\\\$\\{LIFEOS_VERSION:-$v\\}" "$ROOT/docker-compose.yml" \
     || fail "the default LIFEOS_VERSION in docker-compose.yml is not the pinned $v"
-  grep -qxE "LIFEOS_VERSION=($v)?" "$ROOT/.env.example" || fail "LIFEOS_VERSION in .env.example is not the pinned $v"
+  # Empty on purpose: a reader copies this file once, so a version here stays behind when the pin moves.
+  for n in LIFEOS_VERSION CLAUDE_CODE_VERSION; do
+    grep -qx "$n=" "$ROOT/.env.example" || fail "$n in .env.example must be there and empty, or an update by git pull is refused"
+  done
   echo "PASS lifeos-pin ($v)"
 }
 

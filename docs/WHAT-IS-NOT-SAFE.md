@@ -24,9 +24,8 @@ until you set `NO_NEW_PRIVILEGES=false` in `.env`.
 The setup this came from pulled its base image as `latest`. Every recreate could bring a different image, and
 nobody had chosen it.
 
-This repository pins the image to a version. A version tag is better than `latest`, but the publisher can still move a
-tag. A digest cannot be moved. This repository pins the image by digest; keep it that way, and change the pin on purpose, after a test in a copy of the
-container.
+This repository pins the image by version tag and by digest. The publisher can still move a tag, but not a digest.
+Keep the digest, and change the pin on purpose, after a test in a copy of the container.
 
 ## Downloads that are not checked
 

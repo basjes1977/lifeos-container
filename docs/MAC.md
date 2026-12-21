@@ -16,7 +16,7 @@ command marked **not tested** was not run by anyone we know of: check it before 
   ssh, a restart, `colima stop` and `colima start`, and back-up and restore, and all passed. What the tester did
   not run is **not tested**: Docker Desktop on Apple Silicon. A second run on commit 82b0c85 (Colima 0.10.3, Docker
   Engine 29.5.2, `aarch64` in the machine) passed the hardening asserts and the boot test with every optional
-  feature except `sudo`: 24 PASS, 0 FAIL. A third run on commit 7c31296 tested `sudo`
+  feature of that commit except `sudo` (`rex` came later and is not tested on a Mac): 24 PASS, 0 FAIL. A third run on commit 7c31296 tested `sudo`
   turned on: it works with `NO_NEW_PRIVILEGES=false` and is refused with `true`.
   Please report how it goes on your Mac.
 - About 4 GiB of memory to give to Colima, and some free disk space for its virtual machine.
@@ -119,15 +119,9 @@ somewhere under your home directory, and keep `authorized_keys` and any backup f
 
 Now follow [INSTALL.md](../INSTALL.md) from step 2. Everything there works the same on the Mac.
 
-Two things are different on a Mac:
-
-- **ssh answers early.** The ssh port answers before the start-up scripts are done. Wait for `[ls.io-init] done.` in
-  `docker logs lifeos-agent` before you log in. After a restart that log also holds the older starts, so use
-  `docker logs --since=2m lifeos-agent` to see only the new one (`--since` takes a timestamp or a duration; see
-  [docker container logs](https://docs.docker.com/reference/cli/docker/container/logs/)).
-- **Your Claude login does not carry over.** On macOS, Claude Code keeps its login in the Keychain. The container
-  cannot reach the Keychain, so you log in again inside it with `claude auth login` over ssh. That login is then
-  stored on the volume.
+One thing is different on a Mac: your Claude login does not carry over. On macOS, Claude Code keeps its login in the
+Keychain. The container cannot reach the Keychain, so you log in again inside it with `claude auth login` over ssh.
+That login is then stored on the volume.
 
 ## 5. Stopping and starting
 

@@ -13,6 +13,7 @@
 #   install-docs    INSTALL.md and docs/ exist and README links to both
 #   looks-like      "What it looks like" has a console block and says it is not a captured log
 #   exfil-warning   README or SECURITY.md carries the exfiltration warning and the advice against host secrets
+#   quick-start     the Quick start decides on the install terms and runs /LifeOS setup, not only the ssh login
 #   readme-size     README is at most 250 lines and has no emoji
 #   security-section README has a Security section that says what the container does and does not protect
 #   support         README has a "Support the project" section
@@ -289,10 +290,21 @@ check_rex_feature() {
   echo "ok: INSTALL.md names the rex feature, its address, the wider sshd forwarding and what was not tested"
 }
 
+check_quick_start() {
+  need "$README"
+  local qs
+  qs=$(section "$README" "Quick start")
+  [ -n "$qs" ] || fail "README has no Quick start section"
+  # Without the first LifeOS is never placed, without the second the lifeos command does not work.
+  grep -q 'LIFEOS_ACCEPT_RESPONSIBILITY=yes' <<<"$qs" || fail "the Quick start does not say how to accept the install terms"
+  grep -q '/LifeOS setup' <<<"$qs" || fail "the Quick start stops before /LifeOS setup"
+  echo "ok: the Quick start covers the install terms and /LifeOS setup"
+}
+
 run_all() {
   local c rc=0
   for c in colima-start mac-binds delete-warning backup-restore alternatives readme-head readme-problem diagram \
-    compat-table install-docs looks-like exfil-warning readme-size security-section support related \
+    compat-table install-docs looks-like exfil-warning quick-start readme-size security-section support related \
     dashboard-ssh-config rex-feature; do
     bash "$0" "$c" || rc=1
   done
@@ -312,6 +324,7 @@ case "${1:-}" in
   install-docs) check_install_docs ;;
   looks-like) check_looks_like ;;
   exfil-warning) check_exfil_warning ;;
+  quick-start) check_quick_start ;;
   readme-size) check_readme_size ;;
   security-section) check_security_section ;;
   support) check_support ;;
@@ -321,7 +334,7 @@ case "${1:-}" in
   security-lists | weak) exec bash "$(dirname "$0")/check-security-docs.sh" "$@" ;;
   all) run_all ;;
   *)
-    sed -n '2,24p' "$0" >&2
+    sed -n '2,25p' "$0" >&2
     exit 2
     ;;
 esac
