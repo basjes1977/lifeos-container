@@ -28,7 +28,8 @@ git clone https://github.com/basjes1977/lifeos-container.git
 cd lifeos-container
 ```
 
-On a Mac, keep this folder under your home directory. Colima shares nothing else with its virtual machine.
+On a Mac, keep this folder under your home directory. Colima shares nothing else with its virtual machine. The container
+itself does not see your home directory.
 
 ## 3. Settings and your public key
 

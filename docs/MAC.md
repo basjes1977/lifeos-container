@@ -69,7 +69,8 @@ The first start took about a minute on the test Mac.
 
 ## 3. Keep the repository under your home directory
 
-Colima shares only your home directory with its virtual machine. A folder from anywhere else arrives in the container
+Colima shares only your home directory with its virtual machine. The container does not get to see it: it sees `init/`,
+`init.local/` and `authorized_keys` from the repository, all read-only. A folder from anywhere else arrives in the container
 as an empty directory, without an error. So clone the repository somewhere under your home directory, and keep
 `authorized_keys` and backup files there too.
 
