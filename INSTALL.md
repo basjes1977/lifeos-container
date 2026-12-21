@@ -61,8 +61,8 @@ the [LifeOS project](https://github.com/danielmiessler/LifeOS) first.
   as the agent user, for the version this repository pins. The installer and the release must match a pinned checksum,
   or the install stops. On a Mac this was run on Apple Silicon only, with LifeOS 10.0.215.1; the current release is not
   tested there.
-- If you leave it empty, the container does not install LifeOS. Step 8, the `lifeos` command, the dashboard and the
-  add-ons then do not work. You can still set it to `yes` later and run `docker compose up -d`, or run the LifeOS
+- If you leave it empty, the container does not install LifeOS. Step 8, the `lifeos` command, the
+  dashboard, the statusline feature and lifeos-imap then do not work. You can still set it to `yes` later and run `docker compose up -d`, or run the LifeOS
   installer yourself over ssh (not tested in this container).
 
 The setting also decides about updates. With `yes`, an older LifeOS on the volume is
@@ -82,9 +82,9 @@ packages. A line with `ERROR` or `WARNING` tells you what went wrong.
 
 Some lines look wrong but are normal:
 
-- `claude-code none does not start (missing or cut off), installing`, at the first start
+- `claude-code none does not start (missing or cut off), installing`, at the first start and after every recreate
 - `sshd is listening on port 2222`, from the image's own ssh server; yours listens on port 22 inside the container
-- `generating new host keys`, also from the image; the keys you log in with stay the same
+- `generating new host keys`, also from the image; the host key that ssh asked you to trust stays the same
 - a box that says `/custom-cont-init.d` is not owned by root; you see it when your own user owns the repository folder
 
 The log keeps every earlier start of this container. After a restart you therefore see an old `done.` line. To see only
@@ -100,8 +100,8 @@ ssh -p 2222 agent@127.0.0.1
 The first time, ssh asks you to trust the container's host key. The key is kept on the volume, so it stays the same when
 the container is recreated.
 
-If ssh answers `Permission denied (publickey)`, it did not offer the key you put in `authorized_keys`. If it reports too
-many authentication failures, your ssh agent offered more than three keys and the right one came too late. In both cases,
+If ssh answers `Permission denied (publickey)`, it usually did not offer the key you put in `authorized_keys`. Check the user
+name too. If it reports too many authentication failures, your ssh agent offered more than three keys and the right one came too late. In both cases,
 name your private key file yourself:
 
 ```sh

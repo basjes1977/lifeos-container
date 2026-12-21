@@ -16,7 +16,9 @@ The base image is `linuxserver/openssh-server` `10.3_p1-r2-ls246`, with Claude C
 used LifeOS 10.0.215.1. The pinned install on Linux amd64 was run with 10.0.311.1.
 
 The manual steps of INSTALL.md were followed on the Intel Mac. On Linux amd64, steps 1 to 6, the backup and the restore were
-followed from the text on 2026-12-21, with other names and another port, and without LifeOS.
+followed from the text on 2026-12-21, with other names and another port, and without LifeOS. That run included
+`docker version` and the `ssh -o IdentitiesOnly=yes -i` form. `docker compose down -v` left the anonymous `/config` volume
+of an earlier container behind; `docker volume rm` removed it.
 
 ## Installing and running
 
@@ -132,7 +134,7 @@ On Linux amd64 only. Not tested on arm64 or a Mac.
 | LifeOS 10.0.215.1 to 10.0.311.1, with an 8 GB `~/.claude` | about nine minutes, most of it the backup |
 | The same update on a small install, `lifeos-update` | passed on 2026-12-17, in 15 minutes for the whole check |
 | `docker compose up -d` after a new pin, versions empty in `.env` | container recreated, new release placed (2026-12-21) |
-| The same with an old `LIFEOS_VERSION` in `.env` | container left alone; after a recreate the new release was refused |
+| The same with both old versions set in `.env` | container left alone; after a recreate the new release was refused |
 
 `lifeos-update` checks that an install that must be left alone is not touched, that a failed update puts every file in
 `~/.claude` back, that a good update keeps three files the test wrote, and that the next start does not update again. In

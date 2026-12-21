@@ -16,13 +16,15 @@ You need Colima, Lima (which Colima uses) and a `docker` client with the Compose
 
 This route was used on the Intel Mac, with Colima 0.10.3 and Lima 2.3.1. It needs no sudo.
 
-Not sure which Mac you have? `uname -m` prints `x86_64` on Intel and `arm64` on Apple Silicon.
+Not sure which Mac you have? `uname -m` prints `x86_64` on Intel and `arm64` on Apple Silicon (not tested
+as typed).
 
 1. Download `colima-Darwin-x86_64` from the [Colima releases](https://github.com/abiosoft/colima/releases). On Apple
    Silicon the file is `colima-Darwin-arm64` (not tested).
 2. Download `lima-2.3.1-Darwin-x86_64.tar.gz` from the [Lima releases](https://github.com/lima-vm/lima/releases), or the
    file for your Mac.
-3. Check both against the checksums published with the release. `shasum -a 256 <file>` prints the checksum of a file.
+3. Check both against the checksums published with the release. `shasum -a 256 <file>` prints the checksum of a file
+   (not tested as typed).
 4. Unpack them in a folder in your home directory, name the first file `colima` and make it executable with
    `chmod +x colima`.
 5. Put that folder and Lima's `bin` folder on your `PATH`, in `~/.zshrc`.
@@ -127,7 +129,8 @@ network ([Lima's documentation](https://lima-vm.io/docs/config/network/user/)).
 
 ## Several Colima profiles
 
-You can skip this if you run one Colima machine.
+You can skip this if Colima is the only Docker on this Mac and you run one machine. If you also use Docker Desktop,
+`docker context ls` shows both, and `docker context use <name>` switches between them.
 
 A profile is a separate machine with its own containers and volumes
 ([Colima profiles](https://colima.run/docs/profiles/)). Each has its own Docker context, `colima-<profile>`, or `colima`

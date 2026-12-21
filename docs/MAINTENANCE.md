@@ -153,5 +153,6 @@ the comment in `docker-compose.yml` (we did not look inside it on a Mac: not tes
 
 `docker compose down` leaves it, and a recreate can leave an old one behind that nothing uses any more. Do not clean up
 with `docker compose down -v`: it **also removes `lifeos-container_config` with your login and LifeOS**, and in our test
-it did not remove such an old one. Look for the old name in `docker volume ls` and remove it with
-`docker volume rm <name>`. Docker refuses that while a container still uses the volume.
+it did not remove such an old one. You can leave an old one where it is. Anonymous volumes of other
+projects look the same in `docker volume ls`, so run `docker volume rm <name>` only when you are sure the volume came from
+this container.

@@ -143,7 +143,7 @@ base image `linuxserver/openssh-server` `10.3_p1-r2-ls246`.
 |---|---|---|
 | Linux amd64 | Docker Engine 29.10.1 | boot test, features, updates and backup tested; Claude login and first run not tested |
 | Linux arm64 | Docker Engine on a GitHub runner | tested in CI: start, ssh server and hardening |
-| macOS Intel | Colima 0.10.3 | start, login, first run, four features and backup tested; updates and `rex` not tested |
+| macOS Intel | Colima 0.10.3 | start, login, first run, four features and backup tested; pinned install, updates and `rex` not tested |
 | macOS Intel | Docker Desktop 29.9.3 | tested: start and second start; backup and first run not tested |
 | macOS Apple Silicon | Colima 0.10.3 | boot test, hardening, features and backup tested; first run, updates and `rex` not tested |
 
