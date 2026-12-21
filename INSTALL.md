@@ -15,7 +15,7 @@ on which machine.
 - An ssh client and an ssh key pair. Only the public key goes into the container.
 - A Claude account, to log in to Claude Code inside the container.
 
-To see your Docker Engine version (not tested as typed):
+To see your Docker Engine version:
 
 ```sh
 docker version --format '{{.Server.Version}}'
@@ -34,7 +34,7 @@ On a Mac, keep this folder under your home directory. Colima shares nothing else
 
 ```sh
 cp .env.example .env
-cp ~/.ssh/id_ed25519.pub authorized_keys   # use the name of your own .pub file
+cp ~/.ssh/id_ed25519.pub authorized_keys   # not tested as written: use the name of your own .pub file
 ```
 
 `authorized_keys` holds your public key, one key per line. It must exist before the first start. If it does not, Docker
@@ -50,7 +50,7 @@ Then open `.env` and read it. Do not put secrets in it. The defaults give you th
   number of CPUs. On a Mac, that is the number of CPUs of the Colima machine.
 
 The container may use 2048 processes and threads (`PIDS_LIMIT`), 4 GiB of memory (`MEM_LIMIT`) and 2 CPUs. Raise the
-limits in `.env` if you run many sessions at once. Whether the defaults are enough for heavy use is not tested.
+limits in `.env` if you run many sessions at once, and run `docker compose up -d` after a later change. Whether the defaults are enough for heavy use is not tested.
 
 ## 4. Decide how LifeOS gets placed
 
@@ -59,9 +59,11 @@ the [LifeOS project](https://github.com/danielmiessler/LifeOS) first.
 
 - If you accept them, set `LIFEOS_ACCEPT_RESPONSIBILITY=yes` in `.env`. The first start then runs the LifeOS installer
   as the agent user, for the version this repository pins. The installer and the release must match a pinned checksum,
-  or the install stops. This pinned install is not tested on a Mac.
-- If you leave it empty, the container does not install LifeOS. You can run the LifeOS installer yourself over ssh later
-  (not tested in this container).
+  or the install stops. On a Mac this was run on Apple Silicon only, with LifeOS 10.0.215.1; the current release is not
+  tested there.
+- If you leave it empty, the container does not install LifeOS. Step 8, the `lifeos` command, the dashboard and the
+  add-ons then do not work. You can still set it to `yes` later and run `docker compose up -d`, or run the LifeOS
+  installer yourself over ssh (not tested in this container).
 
 The setting also decides about updates. With `yes`, an older LifeOS on the volume is
 [updated at a start](docs/MAINTENANCE.md#updating-lifeos). Without it, the container never touches an install on the
@@ -78,8 +80,16 @@ Repeat the second command until you see `[ls.io-init] done.` The ssh port answer
 before you log in. The first start takes longer than the next ones, because it downloads Claude Code, bun and the base
 packages. A line with `ERROR` or `WARNING` tells you what went wrong.
 
+Some lines look wrong but are normal:
+
+- `claude-code none does not start (missing or cut off), installing`, at the first start
+- `sshd is listening on port 2222`, from the image's own ssh server; yours listens on port 22 inside the container
+- `generating new host keys`, also from the image; the keys you log in with stay the same
+- a box that says `/custom-cont-init.d` is not owned by root; you see it when your own user owns the repository folder
+
 The log keeps every earlier start of this container. After a restart you therefore see an old `done.` line. To see only
 the new part, use `docker logs --since=2m lifeos-agent` with a duration that reaches back to the moment you started.
+Docker keeps at most three log files of 10 MB. `docker ps` shows `healthy` once the ssh server answers.
 
 ## 6. Log in over ssh
 
@@ -90,8 +100,9 @@ ssh -p 2222 agent@127.0.0.1
 The first time, ssh asks you to trust the container's host key. The key is kept on the volume, so it stays the same when
 the container is recreated.
 
-If ssh fails with too many authentication failures, your ssh agent offered more than three keys and the right one came
-too late. Name the key yourself (not tested):
+If ssh answers `Permission denied (publickey)`, it did not offer the key you put in `authorized_keys`. If it reports too
+many authentication failures, your ssh agent offered more than three keys and the right one came too late. In both cases,
+name your private key file yourself:
 
 ```sh
 ssh -o IdentitiesOnly=yes -i ~/.ssh/id_ed25519 -p 2222 agent@127.0.0.1
@@ -118,7 +129,7 @@ claude          # then type /LifeOS setup
 LifeOS asks three questions. After this first run, the `lifeos` command starts a LifeOS session.
 
 Do this before you use `lifeos`. The start log says "LifeOS placed" when only the installer's part is done, and `lifeos`
-then answers "LifeOS is not installed". The first run was done on an Intel Mac. On Linux and on Apple Silicon it is not
+then answers that the first run has not been done. The first run was done on an Intel Mac. On Linux and on Apple Silicon it is not
 tested.
 
 ## 9. Check your setup

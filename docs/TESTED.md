@@ -15,10 +15,12 @@ This page holds the evidence behind the other guides: what was tested, on which 
 The base image is `linuxserver/openssh-server` `10.3_p1-r2-ls246`, with Claude Code 2.1.346 and bun 1.4.5. The Mac runs
 used LifeOS 10.0.215.1. The pinned install on Linux amd64 was run with 10.0.311.1.
 
-The manual steps of INSTALL.md were followed on the Intel Mac. On Linux amd64 the boot test was run, but nobody walked
-through those steps by hand.
+The manual steps of INSTALL.md were followed on the Intel Mac. On Linux amd64, steps 1 to 6, the backup and the restore were
+followed from the text on 2026-12-21, with other names and another port, and without LifeOS.
 
 ## Installing and running
+
+The Intel Mac, the Apple Silicon Mac and the hardening checks were run on 2026-12-13.
 
 | What | Linux amd64 | Linux arm64 | Intel, Colima | Intel, Docker Desktop | Apple Silicon |
 |---|---|---|---|---|---|
@@ -27,7 +29,7 @@ through those steps by hand.
 | Agent cannot change root's files through a link | yes | yes (CI) | yes | yes | yes |
 | Recreate | yes | not tested | yes | not tested | yes |
 | Log in to Claude over ssh | not tested | not tested | yes | not tested | not recorded |
-| Pinned LifeOS install | yes | not tested | not tested | not tested | not tested |
+| Pinned LifeOS install | yes | not tested | not tested | not tested | yes, 10.0.215.1, through `imap-addon` |
 | `/LifeOS setup`, then `lifeos` | not tested | not tested | yes | not tested | not tested |
 | `colima stop` and `colima start` | n/a | n/a | yes | n/a | yes |
 | Backup and restore | yes | not tested | yes | not tested | yes |
@@ -39,7 +41,7 @@ Notes:
 - The Apple Silicon tester ran on commit 9164926: the nine checks of INSTALL.md step 9, `--twice`, `no-symlink-follow`, ssh,
   a restart, `colima stop` and `colima start`, and the backup.
 - That tester ran `lifeos` before `/LifeOS setup` and got "LifeOS is not installed" while the start log said "LifeOS
-  placed". Why was not checked.
+  placed". That was the message of the launcher at that commit; it has changed since.
 - After a recreate, and after a restore on a new volume, that tester found a loose file in the agent's home gone, as
   `init/45-persist.sh` leads you to expect. The backup was about 72 MB, including cached programs.
 - On the Intel Mac a restore brought back the login and the LifeOS data. That was before the volume moved to `/data`. The
@@ -99,8 +101,8 @@ Mac services on `127.0.0.1`, on Apple Silicon:
 | `commonbook` | yes, 2026-12-13 | not tested | yes, 2026-12-13 |
 | `rex` | yes, 2026-12-19 | not tested | not tested |
 
-The four features in the first row ran with a real LifeOS on the Intel Mac; the boot test on Linux uses a stand-in for the
-dashboard and the statusline. `sudo` was not tested under Docker Desktop. No feature is recorded one by one for Linux
+The four features in the first row ran with a real LifeOS on the Intel Mac; the boot test, on Linux and on
+Apple Silicon, uses stand-ins for the dashboard and the statusline. `sudo` was not tested under Docker Desktop. No feature is recorded one by one for Linux
 arm64, and `rex` was not run there.
 
 Rex, on Linux amd64:
@@ -112,7 +114,7 @@ Rex, on Linux amd64:
 - `rex server device-policy` is an unknown command in 1.0.1.
 
 Switching between herdr and Rex: one conversation went from herdr to Rex and back and kept its context, on Linux amd64 on
-2026-12-21.
+2026-12-21. That was one of the maintainer's own containers.
 
 Dashboard: `sshd-restrict` shows that the forward to the dashboard port works and others are refused. Opening the page in a
 browser through this container's tunnel is not tested. OpenSSH 10.3 reads every line of the `~/.ssh/config` block, and a
@@ -140,8 +142,8 @@ The two rows about `.env` used a made-up next release, before the LifeOS first r
 
 ## Add-ons
 
-Both checks passed on 2026-12-13, on Linux amd64 and on Apple Silicon (commit 4248c69), and left nothing behind. They need
-the network. Run them one after the other:
+Both checks passed on 2026-12-13 with LifeOS 10.0.215.1, on Linux amd64 and on Apple Silicon (commit 4248c69), and left
+nothing behind. They were not run with 10.0.311.1. They need the network. Run them one after the other:
 
 ```sh
 LIFEOS_ACCEPT_RESPONSIBILITY=yes bash scripts/boot-test.sh --assert imap-addon

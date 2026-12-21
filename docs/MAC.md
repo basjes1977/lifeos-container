@@ -16,15 +16,19 @@ You need Colima, Lima (which Colima uses) and a `docker` client with the Compose
 
 This route was used on the Intel Mac, with Colima 0.10.3 and Lima 2.3.1. It needs no sudo.
 
+Not sure which Mac you have? `uname -m` prints `x86_64` on Intel and `arm64` on Apple Silicon.
+
 1. Download `colima-Darwin-x86_64` from the [Colima releases](https://github.com/abiosoft/colima/releases). On Apple
    Silicon the file is `colima-Darwin-arm64` (not tested).
 2. Download `lima-2.3.1-Darwin-x86_64.tar.gz` from the [Lima releases](https://github.com/lima-vm/lima/releases), or the
    file for your Mac.
-3. Check both against the checksums published with the release.
-4. Unpack them in a folder in your home directory, name the first file `colima` and make it executable.
-5. Put that folder and Lima's `bin` folder on your `PATH`.
+3. Check both against the checksums published with the release. `shasum -a 256 <file>` prints the checksum of a file.
+4. Unpack them in a folder in your home directory, name the first file `colima` and make it executable with
+   `chmod +x colima`.
+5. Put that folder and Lima's `bin` folder on your `PATH`, in `~/.zshrc`.
 
-This gives you no `docker` client. On the test Mac it was already there with Docker Desktop.
+This gives you no `docker` client. On the test Mac it was already there with Docker Desktop. If you have none, use the
+Homebrew route.
 
 ### With Homebrew (not tested)
 
@@ -35,7 +39,8 @@ mkdir -p ~/.docker/cli-plugins
 ln -sfn "$(brew --prefix)/opt/docker-compose/bin/docker-compose" ~/.docker/cli-plugins/docker-compose
 ```
 
-On an Intel Mac with macOS 26, Homebrew would have built Colima's dependencies from source.
+On an Intel Mac with macOS 26, Homebrew wanted to build Colima's dependencies from source, which takes long. That is why
+the test Mac used the release files.
 
 ### Check the result
 
@@ -45,7 +50,7 @@ docker compose version
 
 ## 2. Start Colima
 
-If you already run another Colima profile or another Docker, read
+If you already use Docker on this Mac, through Colima or Docker Desktop, read
 [Several Colima profiles](#several-colima-profiles) first: this command makes Colima the active Docker.
 
 ```sh
@@ -68,7 +73,9 @@ as an empty directory, without an error. So clone the repository somewhere under
 
 ## 4. Install the container
 
-Follow [INSTALL.md](../INSTALL.md) from step 2. Everything there works the same on a Mac. You do log in to Claude again
+Follow [INSTALL.md](../INSTALL.md). You have Docker now; the rest of its step 1 still applies. The container will be able
+to reach services on your Mac, so read [the section about that](#the-container-can-reach-services-on-your-mac) before you
+start it. You do log in to Claude again
 inside the container, because your Mac's own login is in the Keychain, which the container cannot reach.
 
 ## Stopping and starting
@@ -95,7 +102,8 @@ What to do:
 
 ### Close it with a firewall rule
 
-This rule in the Colima machine closed it. Outgoing traffic and DNS kept working.
+This rule in the Colima machine closed it. `192.168.5.2` is your Mac as that machine sees it. Outgoing traffic and DNS
+kept working.
 
 ```sh
 colima ssh -- sudo iptables -I DOCKER-USER -d 192.168.5.2 -j REJECT
@@ -139,12 +147,13 @@ DOCKER_CONTEXT=colima-lifeos-test docker compose ps   # the same with an environ
 ([Docker contexts](https://docs.docker.com/engine/manage-resources/contexts/)). Use the container's own context for the
 [backup and restore](MAINTENANCE.md#back-up-and-restore) commands too, or they work on another profile's volume.
 
-After `colima stop --profile lifeos-test`, one tester found that no context was active any more. We do not know why and
+After `colima stop --profile lifeos-test`, one tester found the `currentContext` entry gone from
+`~/.docker/config.json`, so no context was chosen any more. We do not know why and
 have not reproduced it. Run `docker context ls` after a stop, and `docker context use <name>` if you need to.
 
 ## Other runtimes
 
-- **Docker Desktop**: tested on the Intel Mac, start and second start only; larger companies need a paid subscription, see Docker's licence terms.
+- **Docker Desktop**: tested on the Intel Mac, but only start, second start, the link test and the LAN test; larger companies need a paid subscription, see Docker's licence terms.
 - **OrbStack**: a Mac app that can stand in for Colima; not tested.
 - **Apple `container`**: Apple's own container tool, for Apple Silicon and macOS 26 or newer; not tested, and whether it runs a compose file is not known.
 

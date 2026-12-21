@@ -67,7 +67,7 @@ This repository does not set a permission mode. That stays your choice, so know 
 SSH keys to other machines work just as well from inside a container. The agent in the setup this came from held keys to
 the machines it manages, and no container setting reduces that.
 
-This repository mounts no host `~/.ssh` and never reads a private key. If you put a key on the volume yourself, limit it
+This repository mounts no host `~/.ssh` and never uses a private key of yours. If you put a key on the volume yourself, limit it
 on the far end: what it may run, which port it may forward and from which address it may connect. Removing one line there
 then ends the agent's access.
 
@@ -149,8 +149,8 @@ With `LIFEOS_ACCEPT_RESPONSIBILITY=yes`, a start that finds an older LifeOS on t
 update chain without asking again. It rewrites the hooks and permission rules LifeOS ships in `~/.claude/settings.json`.
 
 This repository checks the installer and the release against pinned checksums. We did not review what that code does. If
-you do not want this, empty the setting after the first start and [update LifeOS yourself](MAINTENANCE.md#updating-lifeos)
-over ssh.
+you do not want this, empty the setting after the first start and update LifeOS yourself over ssh (not tested in this
+container).
 
 ## Downloads that are not checked
 
@@ -182,7 +182,8 @@ digest, and change the pin on purpose, after a test in a copy of the container.
 Scripts in `init.local/` run as root at every start. A `docker-compose.override.yml` can undo any setting of
 `docker-compose.yml`: publish ssh on every address, add capabilities or mount host folders.
 
-The checks of this repository read neither of them. Whoever can write there on the host decides what the container does.
+No check judges them. The boot test ignores the override, but it does run your `init.local/` scripts in its throwaway
+copy. Whoever can write there on the host decides what the container does.
 
 ## Loopback publishing depends on the Docker Engine
 
@@ -199,6 +200,6 @@ container itself. The server you log in to listens on port 22.
 
 ## Two capabilities we removed, and what that taught us
 
-Our own compose file once added two Linux capabilities that nobody could explain any more, and nothing broke when we
-removed them. So start with none, write the reason next to each one you add, and test without it when you cannot find the
+Our own compose file once added two Linux capabilities whose reason was gone or never written down, and nothing broke
+when we removed them. So start with none, write the reason next to each one you add, and test without it when you cannot find the
 reason.

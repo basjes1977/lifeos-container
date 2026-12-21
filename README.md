@@ -51,16 +51,18 @@ container, with the login and your data on one volume, and an honest list of wha
 
 On a Mac, start with the [Mac guide](docs/MAC.md): it sets up Colima.
 
-First read the install terms in the [LifeOS project](https://github.com/danielmiessler/LifeOS). If you accept them, set
-`LIFEOS_ACCEPT_RESPONSIBILITY=yes` in `.env`. If you leave it empty, the container does not install LifeOS.
+First read the install terms in the [LifeOS project](https://github.com/danielmiessler/LifeOS). If you accept them, you set
+`LIFEOS_ACCEPT_RESPONSIBILITY=yes` in the settings file below. If you leave it empty, the container does not install LifeOS.
 
 ```sh
 git clone https://github.com/basjes1977/lifeos-container.git && cd lifeos-container
-cp .env.example .env                       # then edit it
-cp ~/.ssh/id_ed25519.pub authorized_keys   # your PUBLIC key; use the name of your own file
+cp .env.example .env                       # now edit it: accept the terms or not
+cp ~/.ssh/id_ed25519.pub authorized_keys   # your PUBLIC key; use its own name (not tested as written)
 docker compose up -d
 docker logs lifeos-agent                   # repeat until you see: [ls.io-init] done.
 ssh -p 2222 agent@127.0.0.1
+
+# from here on you are inside the container
 claude auth login
 claude                                     # then type /LifeOS setup
 ```
@@ -139,11 +141,11 @@ base image `linuxserver/openssh-server` `10.3_p1-r2-ls246`.
 
 | Host | Runtime | Status |
 |---|---|---|
-| Linux amd64 | Docker Engine 29.10.1 | tested, except the `/LifeOS setup` first run |
+| Linux amd64 | Docker Engine 29.10.1 | boot test, features, updates and backup tested; Claude login and first run not tested |
 | Linux arm64 | Docker Engine on a GitHub runner | tested in CI: start, ssh server and hardening |
-| macOS Intel | Colima 0.10.3 | tested, including the first run |
+| macOS Intel | Colima 0.10.3 | start, login, first run, four features and backup tested; updates and `rex` not tested |
 | macOS Intel | Docker Desktop 29.9.3 | tested: start and second start; backup and first run not tested |
-| macOS Apple Silicon | Colima 0.10.3 | tested by a tester, except the first run and `rex` |
+| macOS Apple Silicon | Colima 0.10.3 | boot test, hardening, features and backup tested; first run, updates and `rex` not tested |
 
 [docs/TESTED.md](docs/TESTED.md) says exactly what was tested, where and when, and what was not.
 
@@ -176,7 +178,8 @@ container:
 
 `scripts/boot-test.sh` starts a throwaway copy of the container, checks it and removes it. It does not touch a container
 you already run. The `scripts/check-*.sh` scripts check the compose file, the scripts, CI and the docs without starting
-anything. CI runs both, on amd64 and arm64; a change to documents only skips the boot test.
+anything. CI runs the static checks, and part of the boot test on amd64 and arm64. A change to documents only skips the
+boot test.
 
 ## Related projects
 

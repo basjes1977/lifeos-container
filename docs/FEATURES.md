@@ -1,6 +1,6 @@
 # Optional features
 
-Every feature is off until you name it. Put the names in `AGENT_FEATURES` in `.env`, separated by commas:
+Every feature is off until you name it. Fill in the `AGENT_FEATURES=` line in `.env`, with commas between the names:
 
 ```sh
 AGENT_FEATURES=mux,dashboard
@@ -40,6 +40,9 @@ Rex for Mac has opened a container with this feature. Connecting with a real Rex
 tested. According to the Rex docs, that app has its own key under Settings > Remote Hosts > SSH Key. Add its public key
 to `authorized_keys`, and give the device a route to the ssh port, which is published on `127.0.0.1` only.
 
+The feature itself was run on Linux amd64 only. It is not tested on arm64, which includes Apple Silicon, or in a
+container on a Mac.
+
 Know before you turn it on:
 
 - Rex is closed-source software from Superlogical with its own terms. This repository's MIT licence does not cover it.
@@ -68,15 +71,19 @@ To stop using one of them, take its name out of `AGENT_FEATURES` and run `docker
 
 ## The dashboard
 
-The LifeOS dashboard listens on `127.0.0.1:31337` inside the container. Its port is not published. You reach it through
-an ssh tunnel, from Linux and from a Mac:
+The dashboard is part of LifeOS, so finish the [first run](../INSTALL.md#8-the-lifeos-first-run) first. Without it, the start
+log says `pulse.ts not found` and the feature is skipped. The start-up scripts look for it only when the container starts.
+If you turned the feature on before the first run, run `docker compose restart` afterwards (not tested).
+
+The dashboard listens on `127.0.0.1:31337` inside the container. Its port is not published. You reach it through an ssh
+tunnel, from Linux and from a Mac. Use your own ssh port if you changed `SSH_PORT`:
 
 ```sh
 # not tested as typed
 ssh -p 2222 -L 31337:127.0.0.1:31337 agent@127.0.0.1
 ```
 
-Then open `http://127.0.0.1:31337` in your browser. If LifeOS also runs on your own machine, its dashboard may already
+Then open `http://127.0.0.1:31337` in your browser (not tested with this container). If LifeOS also runs on your own machine, its dashboard may already
 use that port. Choose another local port, such as `-L 31338:127.0.0.1:31337`, and open that one.
 
 To open the tunnel with one short command, put this block in `~/.ssh/config` on the machine with the browser:
@@ -96,19 +103,24 @@ Host lifeos-pulse
 Now `ssh lifeos-pulse` opens the tunnel. It prints nothing while it runs; stop it with Ctrl-C. It ends with an error
 when the local port is taken. `SessionType` needs OpenSSH 8.7 or newer on your machine.
 
-Keep this as a `Host` block of its own. In the block you log in with, a second login would find the local port taken. If
-the container runs on another machine, you first need a route to its ssh port, which is published on that machine's
+Keep this block separate from the one you log in with. Otherwise every login tries to open the tunnel, and the second one
+fails because the local port is taken.
+
+If the container runs on another machine, you first need a route to its ssh port, which is published on that machine's
 `127.0.0.1` only.
 
 ## Statusline
 
 LifeOS wants systemd to refresh its statusline, and the container has no systemd. This feature installs a wrapper and
-runs the refresher once a minute.
+runs the refresher once a minute. Like the dashboard, it is skipped until the LifeOS first run is done.
+
+Point `statusLine` in `~/.claude/settings.json` at `$HOME/.claude/statusline-wrapper.sh`. The start log prints the exact
+line.
 
 ## git
 
 Git refuses to work in a folder that another user owns. This feature marks the folders you list in
-`GIT_SAFE_DIRECTORIES` in `.env` as safe.
+`GIT_SAFE_DIRECTORIES` in `.env` as safe. Use absolute paths with commas between them. Wildcards and `/` are ignored.
 
 ## sudo
 

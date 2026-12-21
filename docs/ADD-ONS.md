@@ -13,14 +13,16 @@ marked "not tested". [TESTED.md](TESTED.md#add-ons) has the details, and says ho
 ## lifeos-imap
 
 lifeos-imap is a tool inside LifeOS: it lives in `~/.claude/LIFEOS/TOOLS/Imap/` and uses LifeOS's own mail helpers. That
-folder is on the volume, so the tool, its settings and the password survive a recreate.
+folder is on the volume, so the tool, its settings and the password survive a recreate. Whether they survive a LifeOS
+update is not tested.
 
 ### Before you start
 
-Finish the LifeOS first run, `/LifeOS setup` ([INSTALL.md](../INSTALL.md#8-the-lifeos-first-run)). It places the LifeOS
-tools that lifeos-imap needs. `git` and `bun` are already in the container.
+You need a mailbox with IMAP and SMTP, and a finished LifeOS first run, `/LifeOS setup`
+([INSTALL.md](../INSTALL.md#8-the-lifeos-first-run)). Without that run the folder in step 1 does not exist. `git` and `bun`
+are already in the container.
 
-The boot test has no Claude login, so it placed LifeOS in another way. lifeos-imap after a real `/LifeOS setup` is not
+The automatic test has no Claude login, so it placed LifeOS in another way. lifeos-imap after a real `/LifeOS setup` is not
 tested.
 
 ### 1. Put it in place
@@ -50,8 +52,9 @@ cp account.example.json "$dir/main.json"
 chmod 600 "$dir/main.json"
 ```
 
-Edit `main.json`: fill in your address, and the host and port of your IMAP and SMTP server. Leave `"password"` as
-`{ "env": "IMAP_PASSWORD" }`. The test wrote this file directly instead of editing the example.
+Edit `$dir/main.json` (`echo "$dir"` shows the folder): fill in your address, and the host and port of your IMAP and
+SMTP server. Leave `"password"` as `{ "env": "IMAP_PASSWORD" }`. The test wrote this file directly instead of editing
+the example.
 
 lifeos-imap refuses a password written in this file, a file that others can read, and a connection without valid TLS. All
 settings are in its [REFERENCE.md](https://github.com/basjes1977/lifeos-imap/blob/main/docs/REFERENCE.md#account-file).
@@ -73,10 +76,11 @@ with the password in a file there (not tested in this form):
 ssh -p 2222 agent@127.0.0.1 'cd ~/.claude && bun LIFEOS/TOOLS/Secrets.ts set IMAP_PASSWORD' < password-file
 ```
 
-The password is now in `~/.claude/.env` on the volume, readable only by the agent user. That means the agent can read it,
-and your [backup holds it unencrypted](WHAT-IS-NOT-SAFE.md#the-backup-holds-secrets). lifeos-imap can also read it
-[from another source](https://github.com/basjes1977/lifeos-imap/blob/main/docs/REFERENCE.md#password-sources), such as a
-password manager.
+The password is now in `~/.claude/.env` on the volume, which is not the `.env` of this repository. It is readable only
+by the agent user. That means the agent can read it, and your [backup holds it
+unencrypted](WHAT-IS-NOT-SAFE.md#the-backup-holds-secrets). lifeos-imap can also read it [from another
+source](https://github.com/basjes1977/lifeos-imap/blob/main/docs/REFERENCE.md#password-sources), such as a password
+manager.
 
 ### 4. Check it
 
@@ -108,11 +112,11 @@ source (version 0.1.0):
 - It needs no API key and no outside service for its search. The models run on the server's CPU and are downloaded once,
   about 240 MB.
 - Every client needs a token: one shared `COMMONBOOK_MCP_TOKEN` of at least 32 characters, or one per agent in
-  `COMMONBOOK_MCP_TOKENS`.
+  `COMMONBOOK_MCP_TOKENS`, each written as `name:sha256hex`.
 - Your git tokens stay on the server, so the agent in the container never holds them. Public GitHub repositories need no
   token, but GitHub then allows
   [60 requests an hour](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api).
-- Only the MCP server is published, on `127.0.0.1:8080`.
+- Only the MCP server is published, on `127.0.0.1:8080`. `GET /healthz` answers `ok` without a token.
 
 To make a token entry for one agent (not tested):
 

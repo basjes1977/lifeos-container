@@ -56,12 +56,15 @@ docker run --rm -i -v lifeos-container_config:/config \
 docker compose up -d
 ```
 
-You get back what was on the volume, see [what stays](#what-stays-and-what-goes).
+Wait for `[ls.io-init] done.` in the log before you log in, as at the first start. You get back what was on the volume,
+see [what stays](#what-stays-and-what-goes).
 
 ### About these commands
 
-- `lifeos-container_config` is the name Docker Compose gives the volume. `/config` is only where the helper container
-  mounts it; in the LifeOS container it is `/data`.
+- `lifeos-container_config` is the name Docker Compose gives the volume. If you set `COMPOSE_PROJECT_NAME`, for example for
+  a second copy, it is `<that name>_config`. Check it with `docker volume ls`: with a wrong name, Docker makes an empty
+  volume and you get an empty backup.
+- `/config` is only where the helper container mounts the volume. In the LifeOS container it is `/data`.
 - With several Colima profiles, use the same Docker context as the container. Otherwise you back up or delete another
   profile's volume. See the [Mac guide](MAC.md#several-colima-profiles).
 - The helper image is pinned by digest because it runs as root with your volume mounted.
@@ -78,13 +81,18 @@ docker compose up -d
 
 If your `.env` has a version filled in at `CLAUDE_CODE_VERSION=` or `LIFEOS_VERSION=`, empty both first. Copies of
 `.env.example` made before pull request 17 (December 2026) have one. With an old version filled in,
-`docker compose up -d` leaves the container as it is, and after a recreate the new LifeOS is refused.
+`docker compose up -d` leaves the container as it is, and after a recreate the new LifeOS is refused. This was measured with both filled in; an
+old `CLAUDE_CODE_VERSION` alone is not tested.
 
 The container updates LifeOS only when all of these are true:
 
 - the LifeOS on the volume is older than the pin
-- its first run has finished
+- its first run is not half finished
 - `LIFEOS_ACCEPT_RESPONSIBILITY` is `yes`
+
+If the start log says "its first run has not finished", finish `/LifeOS setup` and restart the container. Whether
+`/LifeOS setup` always reaches that point in this container is not tested. If you have not started the first run at all,
+only the LifeOS skill is replaced, and the steps below do not apply.
 
 ### What happens during the update
 
@@ -95,7 +103,9 @@ The container updates LifeOS only when all of these are true:
 
 With an 8 GB `~/.claude` this took about nine minutes. Until it is done, `lifeos` answers that an update is running. The
 result is in `/data/lifeos-update/status.json` (`updated`, `rolled_back` or `failed`), and the logs are in
-`/data/lifeos-update/log/`. On a Mac the update is not tested.
+`/data/lifeos-update/log/`.
+
+The update was measured for one step, 10.0.215.1 to 10.0.311.1, on Linux amd64. On arm64 and on a Mac it is not tested.
 
 ### What the update changes
 
@@ -130,9 +140,10 @@ the default of `LIFEOS_VERSION` in `docker-compose.yml` to the same version, and
 
 ### Use another version of Claude Code
 
-A `CLAUDE_CODE_VERSION` other than the one in `init/.claude-code/package-lock.json` is refused at the start, and the
-installed copy stays. With `CLAUDE_CODE_ALLOW_UNLOCKED=yes` it is installed anyway, without the checksums in the lock
-file. Leave that setting empty unless you mean it.
+A `CLAUDE_CODE_VERSION` other than the one in `init/.claude-code/package-lock.json` is refused at the start. A changed
+setting recreates the container, so there is no earlier copy to fall back on, and `claude` is missing until you empty
+the setting again (read in the script, not tested). With `CLAUDE_CODE_ALLOW_UNLOCKED=yes` it is installed anyway,
+without the checksums in the lock file. Leave that setting empty unless you mean it.
 
 ## The extra volume
 
@@ -140,5 +151,7 @@ file. Leave that setting empty unless you mean it.
 this repository does not use, so Docker creates one. It holds only files of the image and none of yours, according to
 the comment in `docker-compose.yml` (we did not look inside it on a Mac: not tested).
 
-`docker compose down` leaves it. `docker compose down -v` removes it, and **also removes `lifeos-container_config` with
-your login and LifeOS**. Make a backup first.
+`docker compose down` leaves it, and a recreate can leave an old one behind that nothing uses any more. Do not clean up
+with `docker compose down -v`: it **also removes `lifeos-container_config` with your login and LifeOS**, and in our test
+it did not remove such an old one. Look for the old name in `docker volume ls` and remove it with
+`docker volume rm <name>`. Docker refuses that while a container still uses the volume.
