@@ -12,7 +12,7 @@
 # --recreate        = recreate the container on the same volume
 # --stub-lifeos     = put stand-in files where Pulse and the statusline refresher would be, so the start, guard and
 #                     user of the loops can be tested without a LifeOS install. The real Pulse is not tested by it.
-# --assert NAMES    = scripts-exit0 sshd-nopass symlinks lifeos bun bun-arch cc-arch mux-arch no-extras mux-one
+# --assert NAMES    = scripts-exit0 sshd-nopass symlinks lifeos zsh bun bun-arch cc-arch mux-arch no-extras mux-one
 #                     rex-arch rex-one rex-local rex-ssh (all four need --features rex, and network for the
 #                     package; rex-ssh is a Rex client inside the container, over ssh to the container itself)
 #                     sshd-listen no-screen-log dash-loopback refresher loops sudo-default safe-dir user-marker
@@ -1191,6 +1191,7 @@ assert_one() {
       [ -n "$out" ] && as_agent true && pass "$name" || bad "$name" "nothing listens on port 22, or no ssh login works"
       ;;
     lifeos) as_agent 'command -v lifeos' >/dev/null && pass "$name" || bad "$name" "lifeos is not on PATH" ;;
+    zsh) as_agent '/bin/zsh -c true' && pass "$name" || bad "$name" "/bin/zsh does not run" ;;
     bun) as_agent 'bun --version' >/dev/null && pass "$name" || bad "$name" "bun does not run" ;;
     bun-arch)
       as_agent 'bun --version' >/dev/null || { bad "$name" "bun does not run on $want_arch"; return; }

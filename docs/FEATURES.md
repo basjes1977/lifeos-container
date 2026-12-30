@@ -109,6 +109,10 @@ fails because the local port is taken.
 If the container runs on another machine, you first need a route to its ssh port, which is published on that machine's
 `127.0.0.1` only.
 
+Starting work from the dashboard opens a new tab in Rex, so it needs the `rex` feature too. LifeOS runs that tab through
+`/bin/zsh`, which the base packages install. Without zsh, Rex refuses the tab with `fork/exec /bin/zsh: no such file or
+directory`. The start itself is not tested with this container.
+
 ## Statusline
 
 LifeOS wants systemd to refresh its statusline, and the container has no systemd. This feature installs a wrapper and
