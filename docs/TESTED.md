@@ -27,6 +27,7 @@ The Intel Mac, the Apple Silicon Mac and the hardening checks were run on 2026-1
 | What | Linux amd64 | Linux arm64 | Intel, Colima | Intel, Docker Desktop | Apple Silicon |
 |---|---|---|---|---|---|
 | Start with the default settings | yes | yes (CI) | yes | yes | yes |
+| `/bin/zsh` runs (`zsh`) | yes (CI) | yes (CI) | not tested | not tested | not tested |
 | Second start | yes | not tested | yes | yes | yes |
 | Agent cannot change root's files through a link | yes | yes (CI) | yes | yes | yes |
 | Recreate | yes | not tested | yes | not tested | yes |
